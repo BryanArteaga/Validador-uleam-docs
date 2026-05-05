@@ -56,24 +56,24 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
 
   return (
     <Card className="h-full">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-lg font-semibold">
+      <CardHeader className="pb-2 sm:pb-3">
+        <CardTitle className="text-base sm:text-lg font-semibold">
           CARGAR NUEVO DOCUMENTO
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3 sm:space-y-4">
         {/* Selector de formato */}
         <div>
-          <label className="text-sm font-medium mb-2 block">
+          <label className="text-xs sm:text-sm font-medium mb-2 block">
             Selecciona el formato a validar:
           </label>
           <Select value={selectedFormat} onValueChange={setSelectedFormat}>
-            <SelectTrigger>
+            <SelectTrigger className="h-9 sm:h-10 text-xs sm:text-sm">
               <SelectValue placeholder="Elige un formato..." />
             </SelectTrigger>
             <SelectContent>
               {FORMATS.map((format) => (
-                <SelectItem key={format.value} value={format.value}>
+                <SelectItem key={format.value} value={format.value} className="text-xs sm:text-sm">
                   {format.label}
                 </SelectItem>
               ))}
@@ -85,7 +85,7 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
         <label
           htmlFor="file-upload"
           className={cn(
-            "flex flex-col items-center justify-center min-h-[200px] border-2 border-dashed rounded-lg transition-all",
+            "flex flex-col items-center justify-center min-h-[150px] sm:min-h-[200px] border-2 border-dashed rounded-lg transition-all",
             !selectedFormat
               ? "border-muted-foreground/20 bg-muted/30 cursor-not-allowed opacity-50"
               : isDragging
@@ -96,25 +96,25 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          <div className="flex flex-col items-center gap-3 text-center p-6">
-            <div className="bg-muted rounded-full p-4">
+          <div className="flex flex-col items-center gap-2 sm:gap-3 text-center p-4 sm:p-6">
+            <div className="bg-muted rounded-full p-2 sm:p-4">
               {isDragging ? (
-                <Upload className="h-10 w-10 text-primary" />
+                <Upload className="h-6 w-6 sm:h-10 sm:w-10 text-primary" />
               ) : (
-                <Cloud className="h-10 w-10 text-muted-foreground" />
+                <Cloud className="h-6 w-6 sm:h-10 sm:w-10 text-muted-foreground" />
               )}
             </div>
             <div>
-              <p className="font-semibold text-foreground">
+              <p className="font-semibold text-foreground text-xs sm:text-base">
                 SUBIR DOCUMENTO (PDF)
               </p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Arrastra tu archivo aquí o haz clic para seleccionar
+              <p className="text-xs text-muted-foreground mt-1">
+                Arrastra tu archivo o haz clic
               </p>
             </div>
             {!selectedFormat && (
-              <span className="text-xs px-3 py-1 rounded-full bg-warning/10 text-warning">
-                Selecciona un formato primero
+              <span className="text-xs px-2 py-1 rounded-full bg-warning/10 text-warning\">
+                Selecciona un formato
               </span>
             )}
           </div>
@@ -130,10 +130,10 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
 
         {/* Información sobre formatos */}
         {selectedFormat && (
-          <div className="p-3 bg-blue-50 rounded border border-blue-200">
+          <div className="p-2 sm:p-3 bg-blue-50 rounded border border-blue-200">
             <p className="text-xs font-medium text-blue-900">
-              ℹ️ Tu documento será validado como:{" "}
-              <span className="font-semibold">
+              ℹ️ Se validará como:{" "}
+              <span className="font-semibold break-words">
                 {FORMATS.find((f) => f.value === selectedFormat)?.label}
               </span>
             </p>

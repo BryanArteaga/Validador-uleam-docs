@@ -66,9 +66,9 @@ export function DocumentsTable({
   return (
     <>
       <Card>
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-lg font-semibold">
+        <CardHeader className="pb-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex-1">
+            <CardTitle className="text-base sm:text-lg font-semibold">
               {activeFilter ? `${activeFilter.toUpperCase()} (${documents.length})` : "HISTORIAL DE DOCUMENTOS"}
             </CardTitle>
             {activeFilter && (
@@ -77,7 +77,7 @@ export function DocumentsTable({
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto p-0 ml-1"
+                  className="h-auto p-0 ml-1 text-xs"
                   onClick={onClearFilter}
                 >
                   Limpiar
@@ -90,46 +90,47 @@ export function DocumentsTable({
               variant="ghost"
               size="sm"
               onClick={onClearHistory}
-              className="text-destructive hover:text-destructive/90"
+              className="text-destructive hover:text-destructive/90 w-full sm:w-auto"
             >
               <Trash2 className="h-4 w-4 mr-1" />
-              Limpiar
+              <span className="hidden sm:inline">Limpiar</span>
+              <span className="sm:hidden">Limpiar</span>
             </Button>
           )}
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-3 sm:p-6">
           {documents.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
-              <p>No hay documentos en el historial</p>
+              <p className="text-sm">No hay documentos en el historial</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto -mx-3 sm:mx-0 px-3 sm:px-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="font-bold">ARCHIVO</TableHead>
-                    <TableHead className="font-bold">FORMATO</TableHead>
-                    <TableHead className="font-bold">FECHA/HORA</TableHead>
-                    <TableHead className="font-bold">TIEMPO</TableHead>
-                    <TableHead className="font-bold">ESTADO</TableHead>
-                    <TableHead className="font-bold text-right">ACCIONES</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">ARCHIVO</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">FORMATO</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">FECHA/HORA</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">TIEMPO</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">ESTADO</TableHead>
+                    <TableHead className="font-bold text-xs sm:text-sm">ACCIONES</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {documents.map((doc) => (
                     <TableRow key={doc.id}>
-                      <TableCell className="font-medium">{doc.fileName}</TableCell>
-                      <TableCell className="text-sm">{doc.format}</TableCell>
-                      <TableCell className="text-sm">
-                        {doc.uploadDate}
-                        <br />
+                      <TableCell className="font-medium text-xs sm:text-sm truncate max-w-xs">{doc.fileName}</TableCell>
+                      <TableCell className="text-xs sm:text-sm">{doc.format}</TableCell>
+                      <TableCell className="text-xs sm:text-sm whitespace-nowrap">
+                        <div>{doc.uploadDate}</div>
                         <span className="text-xs text-muted-foreground">{doc.uploadTime}</span>
                       </TableCell>
-                      <TableCell className="text-sm">
+                      <TableCell className="text-xs sm:text-sm whitespace-nowrap">
                         {doc.status === "pendiente" ? (
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1 sm:gap-2">
                             <LoadingSpinner />
-                            <span>Validando...</span>
+                            <span className="hidden sm:inline">Validando...</span>
+                            <span className="sm:hidden text-xs">...</span>
                           </div>
                         ) : doc.validationTime ? (
                           `${doc.validationTime}s`
@@ -137,36 +138,39 @@ export function DocumentsTable({
                           "-"
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="text-xs sm:text-sm">
                         <StatusBadge status={doc.status} />
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1 sm:gap-2">
                           {doc.status === "rechazado" && (
                             <>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                title="Ver comparación de formatos"
+                                title="Ver comparación"
+                                className="p-2 h-8 w-8"
                                 onClick={() => setSelectedDocument(doc)}
                               >
-                                <Eye className="h-4 w-4" />
+                                <Eye className="h-3 w-3 sm:h-4 sm:w-4" />
                               </Button>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                title="Copiar detalles del error"
+                                title="Copiar detalles"
+                                className="p-2 h-8 w-8"
                                 onClick={() => onCopyDetails(doc.id)}
                               >
-                                <Copy className="h-4 w-4" />
+                                <Copy className="h-3 w-3 sm:h-4 sm:w-4" />
                               </Button>
                               <Button
                                 variant="outline"
                                 size="sm"
-                                title="Reintentar carga"
+                                title="Reintentar"
+                                className="p-2 h-8 w-8"
                                 onClick={() => onRetry(doc.id)}
                               >
-                                <RefreshCw className="h-4 w-4" />
+                                <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4" />
                               </Button>
                             </>
                           )}
@@ -174,10 +178,11 @@ export function DocumentsTable({
                             <Button
                               variant="outline"
                               size="sm"
-                              title="Descargar documento"
+                              title="Descargar"
+                              className="p-2 h-8 w-8"
                               onClick={() => onDownload(doc.id)}
                             >
-                              <Download className="h-4 w-4" />
+                              <Download className="h-3 w-3 sm:h-4 sm:w-4" />
                             </Button>
                           )}
                         </div>
@@ -193,13 +198,13 @@ export function DocumentsTable({
 
       {/* Dialog para comparación de formatos */}
       <Dialog open={!!selectedDocument} onOpenChange={() => setSelectedDocument(null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive" />
-              Comparación de Formato
+        <DialogContent className="max-w-2xl w-[95vw] max-h-[90vh] overflow-y-auto p-3 sm:p-6">
+          <DialogHeader className="space-y-2">
+            <DialogTitle className="flex items-center gap-2 text-lg sm:text-xl">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0" />
+              <span>Comparación de Formato</span>
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="text-xs sm:text-sm">
               Verifica qué diferencias hay entre el formato requerido y tu documento
             </DialogDescription>
           </DialogHeader>
@@ -207,30 +212,30 @@ export function DocumentsTable({
           {selectedDocument && (
             <div className="space-y-4">
               {/* Información del documento */}
-              <div className="grid grid-cols-2 gap-4 p-4 bg-muted rounded-lg">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Archivo</p>
-                  <p className="font-semibold text-sm">{selectedDocument.fileName}</p>
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 p-3 sm:p-4 bg-muted rounded-lg">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground truncate">Archivo</p>
+                  <p className="font-semibold text-xs sm:text-sm truncate">{selectedDocument.fileName}</p>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Formato</p>
-                  <p className="font-semibold text-sm">{selectedDocument.format}</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground truncate">Formato</p>
+                  <p className="font-semibold text-xs sm:text-sm truncate">{selectedDocument.format}</p>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Fecha/Hora</p>
-                  <p className="font-semibold text-sm">{selectedDocument.uploadDate} {selectedDocument.uploadTime}</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground">Fecha/Hora</p>
+                  <p className="font-semibold text-xs sm:text-sm">{selectedDocument.uploadDate} {selectedDocument.uploadTime}</p>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Tiempo de validación</p>
-                  <p className="font-semibold text-sm">{selectedDocument.validationTime || "-"}s</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground">Validación</p>
+                  <p className="font-semibold text-xs sm:text-sm">{selectedDocument.validationTime || "-"}s</p>
                 </div>
               </div>
 
               {/* Resumen del rechazo */}
               {selectedDocument.rejectionReason && (
-                <div className="p-4 border-l-4 border-destructive bg-destructive/5 rounded">
-                  <p className="text-sm font-medium text-destructive mb-1">Resumen del rechazo:</p>
-                  <p className="text-sm text-foreground">{selectedDocument.rejectionReason}</p>
+                <div className="p-3 sm:p-4 border-l-4 border-destructive bg-destructive/5 rounded">
+                  <p className="text-xs sm:text-sm font-medium text-destructive mb-1">Resumen del rechazo:</p>
+                  <p className="text-xs sm:text-sm text-foreground">{selectedDocument.rejectionReason}</p>
                 </div>
               )}
 
@@ -241,26 +246,26 @@ export function DocumentsTable({
                   {selectedDocument.differences.map((diff, idx) => (
                     <div
                       key={idx}
-                      className="border rounded-lg p-4 space-y-2"
+                      className="border rounded-lg p-3 sm:p-4 space-y-2"
                     >
-                      <p className="font-semibold text-destructive flex items-center gap-2">
-                        <AlertCircle className="h-4 w-4" />
-                        {diff.elemento}
+                      <p className="font-semibold text-destructive flex items-center gap-2 text-sm">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        <span className="break-words">{diff.elemento}</span>
                       </p>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4">
                         <div className="p-3 bg-success/10 rounded border border-success/20">
                           <p className="text-xs font-medium text-muted-foreground mb-1">✓ REQUERIDO</p>
-                          <p className="text-sm text-foreground">{diff.requerido}</p>
+                          <p className="text-xs sm:text-sm text-foreground break-words">{diff.requerido}</p>
                         </div>
                         <div className="p-3 bg-destructive/10 rounded border border-destructive/20">
                           <p className="text-xs font-medium text-muted-foreground mb-1">✗ TU DOCUMENTO</p>
-                          <p className="text-sm text-foreground">{diff.actual}</p>
+                          <p className="text-xs sm:text-sm text-foreground break-words">{diff.actual}</p>
                         </div>
                       </div>
 
-                      <p className="text-sm text-muted-foreground italic">
-                        <span className="font-medium">📌 Problema:</span> {diff.problema}
+                      <p className="text-xs sm:text-sm text-muted-foreground italic">
+                        <span className="font-medium">📌 Problema:</span> <span className="break-words">{diff.problema}</span>
                       </p>
                     </div>
                   ))}
@@ -268,21 +273,25 @@ export function DocumentsTable({
               )}
 
               {/* Acciones */}
-              <div className="flex gap-2 justify-end pt-4 border-t">
+              <div className="flex flex-col sm:flex-row gap-2 justify-end pt-4 border-t">
                 <Button
                   variant="outline"
+                  size="sm"
+                  className="w-full sm:w-auto text-xs sm:text-sm"
                   onClick={() => onCopyDetails(selectedDocument.id)}
                 >
-                  <Copy className="h-4 w-4 mr-2" />
-                  Copiar detalles
+                  <Copy className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
+                  Copiar
                 </Button>
                 <Button
+                  size="sm"
+                  className="w-full sm:w-auto text-xs sm:text-sm"
                   onClick={() => {
                     onRetry(selectedDocument.id)
                     setSelectedDocument(null)
                   }}
                 >
-                  <RefreshCw className="h-4 w-4 mr-2" />
+                  <RefreshCw className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
                   Reintentar
                 </Button>
               </div>

@@ -2,16 +2,13 @@
 
 import { Document } from "@/lib/types"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Check, X, Minus } from "lucide-react"
+import { TrendingUp, Clock, AlertCircle } from "lucide-react"
 
 interface StatusPanelProps {
   documents: Document[]
 }
 
 export function StatusPanel({ documents }: StatusPanelProps) {
-  const recentDocuments = documents.slice(0, 4)
-  
-  // Calcular estadísticas
   const totalDocuments = documents.length
   const approvedCount = documents.filter(d => d.status === "aprobado").length
   const firstTimeApprovalRate = totalDocuments > 0 
@@ -38,65 +35,45 @@ export function StatusPanel({ documents }: StatusPanelProps) {
 
   return (
     <Card className="h-full">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-lg font-semibold text-center">
+      <CardHeader className="pb-2 sm:pb-3">
+        <CardTitle className="text-base sm:text-lg font-semibold text-center">
           ESTADO GENERAL
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Documentos recientes */}
-        <div className="space-y-2">
-          {recentDocuments.map((doc) => (
-            <div key={doc.id} className="flex items-center gap-2">
-              {doc.status === "aprobado" ? (
-                <Check className="h-4 w-4 text-success shrink-0" />
-              ) : doc.status === "rechazado" ? (
-                <X className="h-4 w-4 text-destructive shrink-0" />
-              ) : (
-                <Minus className="h-4 w-4 text-warning shrink-0" />
-              )}
-              <div className="h-2 flex-1 bg-muted rounded-full overflow-hidden">
-                <div
-                  className={`h-full ${
-                    doc.status === "aprobado"
-                      ? "bg-success"
-                      : doc.status === "rechazado"
-                        ? "bg-destructive"
-                        : "bg-warning"
-                  }`}
-                  style={{
-                    width:
-                      doc.status === "aprobado"
-                        ? "100%"
-                        : doc.status === "rechazado"
-                          ? "60%"
-                          : "30%",
-                  }}
-                />
+      <CardContent className="space-y-3 sm:space-y-4">
+        {totalDocuments === 0 ? (
+          <div className="text-center py-6 sm:py-8">
+            <p className="text-xs sm:text-sm text-muted-foreground">
+              Carga documentos para ver estadísticas
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3 sm:space-y-4">
+            {/* Tasa de aprobación */}
+            <div className="flex items-start gap-2 sm:gap-3 p-2 sm:p-3 bg-muted/50 rounded-lg">
+              <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-success mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-muted-foreground">Tasa de aprobación</p>
+                <p className="text-xl sm:text-2xl font-bold text-success">{firstTimeApprovalRate}%</p>
               </div>
             </div>
-          ))}
-          {recentDocuments.length === 0 && (
-            <p className="text-sm text-muted-foreground text-center py-2">
-              Sin documentos aun
-            </p>
-          )}
-        </div>
 
-        {/* Estadísticas */}
-        {totalDocuments > 0 && (
-          <div className="border-t pt-3 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Tasa aprobación:</span>
-              <span className="font-semibold text-success">{firstTimeApprovalRate}%</span>
+            {/* Tiempo promedio */}
+            <div className="flex items-start gap-2 sm:gap-3 p-2 sm:p-3 bg-muted/50 rounded-lg">
+              <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-blue-500 mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-muted-foreground">Tiempo promedio</p>
+                <p className="text-xl sm:text-2xl font-bold text-blue-500">{averageValidationTime}s</p>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Tiempo promedio:</span>
-              <span className="font-semibold">{averageValidationTime}s</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Error frecuente:</span>
-              <span className="font-semibold text-destructive">{topFailingElement}</span>
+
+            {/* Error frecuente */}
+            <div className="flex items-start gap-2 sm:gap-3 p-2 sm:p-3 bg-muted/50 rounded-lg">
+              <AlertCircle className="h-4 w-4 sm:h-5 sm:w-5 text-warning mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-muted-foreground">Error frecuente</p>
+                <p className="text-base sm:text-lg font-bold text-warning truncate">{topFailingElement}</p>
+              </div>
             </div>
           </div>
         )}

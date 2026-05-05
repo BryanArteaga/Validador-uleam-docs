@@ -80,37 +80,43 @@ export default function ValidationPage() {
     <div className="min-h-screen flex flex-col bg-background">
       <Header userName={user.name} />
 
-      <main className="flex-1 container mx-auto px-4 py-8 max-w-7xl">
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-8">
-          ¡BIENVENIDO, {user.name}!
-        </h1>
+      <main className="flex-1 w-full px-3 sm:px-4 md:px-6 py-6 sm:py-8">
+        <div className="container mx-auto max-w-7xl">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-foreground mb-6 sm:mb-8">
+            ¡BIENVENIDO, {user.name}!
+          </h1>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-          <div className="lg:col-span-1 flex flex-col gap-6">
-            <StatusPanel documents={documents} />
-            <StatsCard
-              aprobados={stats.aprobados}
-              rechazados={stats.rechazados}
-              pendientes={stats.pendientes}
-              onStatClick={setFilterStatus}
-              activeFilter={filterStatus}
-            />
+          {/* Grid responsive: 1 col mobile, 2 col tablet, 3 col desktop */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8">
+            {/* Panel izquierdo - Sidebars */}
+            <div className="md:col-span-1 flex flex-col gap-4 sm:gap-6">
+              <StatusPanel documents={documents} />
+              <StatsCard
+                aprobados={stats.aprobados}
+                rechazados={stats.rechazados}
+                pendientes={stats.pendientes}
+                onStatClick={setFilterStatus}
+                activeFilter={filterStatus}
+              />
+            </div>
+
+            {/* Panel derecho - Upload Zone - ocupa 2 columnas en desktop */}
+            <div className="md:col-span-1 lg:col-span-2">
+              <UploadZone onUpload={handleUpload} />
+            </div>
           </div>
 
-          <div className="lg:col-span-2">
-            <UploadZone onUpload={handleUpload} />
-          </div>
+          {/* Tabla de documentos - ancho completo */}
+          <DocumentsTable
+            documents={filteredDocuments}
+            onRetry={handleRetry}
+            onDownload={handleDownload}
+            onCopyDetails={handleCopyDetails}
+            onClearHistory={handleClearHistory}
+            activeFilter={filterStatus}
+            onClearFilter={() => setFilterStatus(null)}
+          />
         </div>
-
-        <DocumentsTable
-          documents={filteredDocuments}
-          onRetry={handleRetry}
-          onDownload={handleDownload}
-          onCopyDetails={handleCopyDetails}
-          onClearHistory={handleClearHistory}
-          activeFilter={filterStatus}
-          onClearFilter={() => setFilterStatus(null)}
-        />
       </main>
 
       <Footer />

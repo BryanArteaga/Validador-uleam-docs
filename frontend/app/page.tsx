@@ -1,19 +1,39 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { Header } from "@/components/header"
 import { Footer } from "@/components/footer"
 import { StatusPanel } from "@/components/status-panel"
 import { StatsCard } from "@/components/stats-card"
 import { UploadZone } from "@/components/upload-zone"
 import { DocumentsTable } from "@/components/documents-table"
-import { mockUser, mockDocuments } from "@/lib/mock-data"
+import { mockUser } from "@/lib/mock-data"
+import { getDocuments, uploadDocument, retryValidation } from "@/lib/api"
 import type { Document, DocumentStatus } from "@/lib/types"
 
 export default function ValidationPage() {
-  const [documents, setDocuments] = useState<Document[]>(mockDocuments)
+  const [documents, setDocuments] = useState<Document[]>([])
   const [user] = useState(mockUser)
   const [filterStatus, setFilterStatus] = useState<DocumentStatus | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+
+  // Cargar documentos al iniciar
+  useEffect(() => {
+    loadDocuments()
+  }, [])
+
+  const loadDocuments = async () => {
+    setLoading(true)
+    try {
+      const docs = await getDocuments()
+      setDocuments(docs)
+    } catch (error) {
+      console.error("Error loading documents:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const stats = {
     aprobados: documents.filter((d) => d.status === "aprobado").length,
@@ -26,32 +46,35 @@ export default function ValidationPage() {
     ? documents.filter((d) => d.status === filterStatus)
     : documents
 
-  const handleUpload = useCallback((file: File, selectedFormat: string) => {
-    const now = new Date()
-    const uploadTime = now.toLocaleTimeString("es-EC", { 
-      hour: "2-digit", 
-      minute: "2-digit", 
-      second: "2-digit" 
-    })
-
-    const newDocument: Document = {
-      id: `doc-${Date.now()}`,
-      fileName: file.name,
-      uploadDate: now.toLocaleDateString("es-EC"),
-      uploadTime,
-      status: "pendiente",
-      format: selectedFormat,
+  const handleUpload = useCallback(async (file: File, selectedFormat: string) => {
+    setUploading(true)
+    try {
+      const newDoc = await uploadDocument(file, selectedFormat)
+      if (newDoc) {
+        setDocuments((prev) => [newDoc, ...prev])
+      } else {
+        alert("Error al subir el documento")
+      }
+    } catch (error) {
+      console.error("Error in upload:", error)
+      alert("Error al subir el documento")
+    } finally {
+      setUploading(false)
     }
-
-    setDocuments((prev) => [newDocument, ...prev])
   }, [])
 
-  const handleRetry = useCallback((docId: string) => {
-    setDocuments((prev) =>
-      prev.map((doc) =>
-        doc.id === docId ? { ...doc, status: "pendiente" as const } : doc
-      )
-    )
+  const handleRetry = useCallback(async (docId: string) => {
+    try {
+      const updated = await retryValidation(docId)
+      if (updated) {
+        setDocuments((prev) =>
+          prev.map((doc) => (doc.id === docId ? updated : doc))
+        )
+      }
+    } catch (error) {
+      console.error("Error retrying validation:", error)
+      alert("Error al reintentar validación")
+    }
   }, [])
 
   const handleDownload = useCallback((docId: string) => {
@@ -102,7 +125,7 @@ export default function ValidationPage() {
 
             {/* Panel derecho - Upload Zone - ocupa 2 columnas en desktop */}
             <div className="md:col-span-1 lg:col-span-2">
-              <UploadZone onUpload={handleUpload} />
+              <UploadZone onUpload={handleUpload} loading={uploading} />
             </div>
           </div>
 

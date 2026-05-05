@@ -14,6 +14,7 @@ import {
 
 interface UploadZoneProps {
   onUpload: (file: File, format: string) => void
+  loading?: boolean
 }
 
 const FORMATS = [
@@ -24,14 +25,16 @@ const FORMATS = [
   { value: "constancia", label: "Constancia Oficial" },
 ]
 
-export function UploadZone({ onUpload }: UploadZoneProps) {
+export function UploadZone({ onUpload, loading = false }: UploadZoneProps) {
   const [isDragging, setIsDragging] = useState(false)
   const [selectedFormat, setSelectedFormat] = useState<string>("")
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    setIsDragging(true)
-  }, [])
+    if (!loading) {
+      e.preventDefault()
+      setIsDragging(true)
+    }
+  }, [loading])
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -41,18 +44,22 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setIsDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file && file.type === "application/pdf" && selectedFormat) {
-      onUpload(file, selectedFormat)
+    if (!loading) {
+      const file = e.dataTransfer.files[0]
+      if (file && file.type === "application/pdf" && selectedFormat) {
+        onUpload(file, selectedFormat)
+      }
     }
-  }, [onUpload, selectedFormat])
+  }, [onUpload, selectedFormat, loading])
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file && file.type === "application/pdf" && selectedFormat) {
-      onUpload(file, selectedFormat)
+    if (!loading) {
+      const file = e.target.files?.[0]
+      if (file && file.type === "application/pdf" && selectedFormat) {
+        onUpload(file, selectedFormat)
+      }
     }
-  }, [onUpload, selectedFormat])
+  }, [onUpload, selectedFormat, loading])
 
   return (
     <Card className="h-full">
@@ -86,7 +93,7 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
           htmlFor="file-upload"
           className={cn(
             "flex flex-col items-center justify-center min-h-[150px] sm:min-h-[200px] border-2 border-dashed rounded-lg transition-all",
-            !selectedFormat
+            !selectedFormat || loading
               ? "border-muted-foreground/20 bg-muted/30 cursor-not-allowed opacity-50"
               : isDragging
                 ? "border-primary bg-primary/5 cursor-pointer"
@@ -98,7 +105,9 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
         >
           <div className="flex flex-col items-center gap-2 sm:gap-3 text-center p-4 sm:p-6">
             <div className="bg-muted rounded-full p-2 sm:p-4">
-              {isDragging ? (
+              {loading ? (
+                <Upload className="h-6 w-6 sm:h-10 sm:w-10 text-muted-foreground animate-pulse" />
+              ) : isDragging ? (
                 <Upload className="h-6 w-6 sm:h-10 sm:w-10 text-primary" />
               ) : (
                 <Cloud className="h-6 w-6 sm:h-10 sm:w-10 text-muted-foreground" />
@@ -106,14 +115,14 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
             </div>
             <div>
               <p className="font-semibold text-foreground text-xs sm:text-base">
-                SUBIR DOCUMENTO (PDF)
+                {loading ? "SUBIENDO DOCUMENTO..." : "SUBIR DOCUMENTO (PDF)"}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
-                Arrastra tu archivo o haz clic
+                {loading ? "Por favor espera..." : "Arrastra tu archivo o haz clic"}
               </p>
             </div>
             {!selectedFormat && (
-              <span className="text-xs px-2 py-1 rounded-full bg-warning/10 text-warning\">
+              <span className="text-xs px-2 py-1 rounded-full bg-warning/10 text-warning">
                 Selecciona un formato
               </span>
             )}
@@ -124,7 +133,7 @@ export function UploadZone({ onUpload }: UploadZoneProps) {
             accept=".pdf"
             className="sr-only"
             onChange={handleFileSelect}
-            disabled={!selectedFormat}
+            disabled={!selectedFormat || loading}
           />
         </label>
 

@@ -18,11 +18,12 @@ interface UploadZoneProps {
 }
 
 const FORMATS = [
+  { value: "justificacion", label: "Justificación de Falta" },
   { value: "informe", label: "Informe de Vinculación" },
   { value: "certificado", label: "Certificado de Tutoría" },
   { value: "solicitud", label: "Solicitud de Registro" },
-  { value: "justificacion", label: "Justificación de Falta" },
   { value: "constancia", label: "Constancia Oficial" },
+  { value: "calendario", label: "Calendario de Labores y Actividades" },
 ]
 
 export function UploadZone({ onUpload, loading = false }: UploadZoneProps) {

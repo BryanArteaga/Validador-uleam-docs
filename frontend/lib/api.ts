@@ -6,6 +6,11 @@ import { Document, DocumentStatus, ValidationDifference } from "./types"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 
+// Log API configuration for debugging
+if (typeof window !== 'undefined') {
+  console.log('[API Config] API_BASE_URL:', API_BASE_URL)
+}
+
 interface BackendDocument {
   id: number
   usuario: number
@@ -54,12 +59,34 @@ function convertBackendDocument(doc: BackendDocument): Document {
  */
 export async function getDocuments(): Promise<Document[]> {
   try {
-    const response = await fetch(`${API_BASE_URL}/documents/`)
-    if (!response.ok) throw new Error("Failed to fetch documents")
+    const url = `${API_BASE_URL}/documents/`
+    console.log('[API] Fetching documents from:', url)
+    
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
+    
+    if (!response.ok) {
+      const errorData = await response.text()
+      console.error(`[API Error] Status ${response.status}:`, errorData)
+      throw new Error(`Failed to fetch documents: ${response.status} ${response.statusText}`)
+    }
+    
     const data: BackendDocument[] = await response.json()
+    console.log('[API] Documents fetched successfully:', data.length)
     return data.map(convertBackendDocument)
   } catch (error) {
-    console.error("Error fetching documents:", error)
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    console.error("[API Error] Error fetching documents:", errorMessage)
+    
+    // Check if it's a network error or CORS issue
+    if (errorMessage.includes('Failed to fetch') || errorMessage.includes('Network')) {
+      console.error('[API Error] Network error. Is the backend running at', API_BASE_URL, '?')
+    }
+    
     return []
   }
 }
@@ -72,22 +99,38 @@ export async function uploadDocument(
   format: string
 ): Promise<Document | null> {
   try {
+    const url = `${API_BASE_URL}/documents/`
+    console.log('[API] Uploading document to:', url, 'Format:', format)
+    
     const formData = new FormData()
     formData.append("archivo", file)
     formData.append("plantilla", format)
     formData.append("usuario", "1") // Mock user ID
     formData.append("estado", "pendiente")
 
-    const response = await fetch(`${API_BASE_URL}/documents/`, {
+    const response = await fetch(url, {
       method: "POST",
       body: formData,
     })
 
-    if (!response.ok) throw new Error("Failed to upload document")
+    if (!response.ok) {
+      const errorData = await response.text()
+      console.error(`[API Error] Status ${response.status}:`, errorData)
+      throw new Error(`Failed to upload document: ${response.status} ${response.statusText}`)
+    }
+    
     const data: BackendDocument = await response.json()
+    console.log('[API] Document uploaded successfully:', data.id)
     return convertBackendDocument(data)
   } catch (error) {
-    console.error("Error uploading document:", error)
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    console.error("[API Error] Error uploading document:", errorMessage)
+    
+    // Check if it's a network error or CORS issue
+    if (errorMessage.includes('Failed to fetch') || errorMessage.includes('Network')) {
+      console.error('[API Error] Network error. Is the backend running at', API_BASE_URL, '?')
+    }
+    
     return null
   }
 }

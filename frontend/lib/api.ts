@@ -18,9 +18,11 @@ interface BackendDocument {
   archivo: string
   estado: string
   plantilla: string
+  tipo_detectado?: "digital" | "escaneado" | "desconocido" | null
   tiempo_validacion: number | null
   razon_rechazo: string
   diferencias: ValidationDifference[]
+  elemento_status?: Record<string, boolean>
   fecha_carga: string
   fecha_validacion: string | null
 }
@@ -41,6 +43,26 @@ function convertBackendDocument(doc: BackendDocument): Document {
     second: "2-digit",
   })
 
+  // Construir URL del archivo - ROBUSTA
+  let fileUrl: string | undefined
+  if (doc.archivo) {
+    let filePath = doc.archivo
+    
+    // Si ya es una URL completa, úsala directamente
+    if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
+      // Limpiar cualquier duplicación de 'http://' o 'https://'
+      const httpIndex = filePath.lastIndexOf('http')
+      if (httpIndex > 0) {
+        filePath = filePath.substring(httpIndex)
+      }
+      fileUrl = filePath
+    } else {
+      // Es una ruta relativa - construir URL completa
+      filePath = filePath.replace(/^media\//, '').replace(/^\//, '')
+      fileUrl = `${API_BASE_URL.replace('/api', '')}/media/${filePath}`
+    }
+  }
+
   return {
     id: doc.id.toString(),
     fileName: doc.archivo.split("/").pop() || doc.archivo,
@@ -48,9 +70,12 @@ function convertBackendDocument(doc: BackendDocument): Document {
     uploadTime,
     status: doc.estado as DocumentStatus,
     format: doc.plantilla,
+    detectedType: (doc.tipo_detectado as "digital" | "escaneado" | "desconocido" | undefined) || undefined,
     validationTime: doc.tiempo_validacion || undefined,
     rejectionReason: doc.razon_rechazo || undefined,
     differences: doc.diferencias || [],
+    elementoStatus: doc.elemento_status || {},
+    fileUrl,
   }
 }
 
@@ -104,7 +129,7 @@ export async function uploadDocument(
     
     const formData = new FormData()
     formData.append("archivo", file)
-    formData.append("plantilla", format)
+    formData.append("plantilla_nombre", format)
     formData.append("usuario", "1") // Mock user ID
     formData.append("estado", "pendiente")
 
@@ -186,5 +211,36 @@ export async function retryValidation(id: string): Promise<Document | null> {
   } catch (error) {
     console.error("Error retrying validation:", error)
     return null
+  }
+}
+
+/**
+ * Clear all documents from history
+ */
+export async function clearDocumentHistory(): Promise<boolean> {
+  try {
+    const url = `${API_BASE_URL}/documents/clear_history/`
+    console.log('[API] Clearing history from:', url)
+    
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
+
+    if (!response.ok) {
+      const errorData = await response.text()
+      console.error(`[API Error] Status ${response.status}:`, errorData)
+      throw new Error(`Failed to clear history: ${response.status}`)
+    }
+
+    const data = await response.json()
+    console.log('[API] History cleared successfully:', data)
+    return true
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error)
+    console.error("[API Error] Error clearing history:", errorMessage)
+    return false
   }
 }

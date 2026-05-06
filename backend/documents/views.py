@@ -1,7 +1,9 @@
 """
 Views for documents app
 """
-from rest_framework import viewsets
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from django.utils import timezone
 from .models import Document
@@ -16,6 +18,29 @@ class DocumentViewSet(viewsets.ModelViewSet):
     serializer_class = DocumentSerializer
     permission_classes = [AllowAny]
     
+    @action(detail=False, methods=['delete'])
+    def clear_history(self, request):
+        """Delete all documents from history"""
+        try:
+            # Get current user or mockuser
+            from django.contrib.auth.models import User
+            user = User.objects.first()
+            if not user:
+                user, _ = User.objects.get_or_create(username='mockuser')
+            
+            # Delete all documents for this user
+            count, _ = Document.objects.filter(usuario=user).delete()
+            
+            return Response(
+                {'message': f'Se eliminaron {count} documentos del historial', 'deleted_count': count},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+    
     def perform_create(self, serializer):
         """Create document - use mock user if no user provided"""
         from django.contrib.auth.models import User
@@ -28,12 +53,19 @@ class DocumentViewSet(viewsets.ModelViewSet):
         # Save the document first
         document = serializer.save(usuario=user)
         
+        # Detect document type before validation
+        document_type = DocumentValidator.detect_document_type(document.archivo.path)
+        # Store detection result as a prefix in razon_rechazo temporarily
+        document._detected_type = document_type
+        
         # Validate the document
         self._validate_document(document)
     
     def _validate_document(self, document: Document):
-        """Validate document and update status"""
+        """Validate document using FormatTemplate rules"""
         try:
+            from .models import FormatTemplate
+            
             file_path = document.archivo.path
             
             if not os.path.exists(file_path):
@@ -42,27 +74,68 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 document.save()
                 return
             
-            # Determine file type and validate accordingly
-            file_extension = os.path.splitext(file_path)[1].lower()
-            
-            if file_extension == '.pdf':
-                is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path)
-            elif file_extension in ['.jpg', '.jpeg', '.png', '.gif']:
-                is_valid, missing_elements, element_status = DocumentValidator.validate_image(file_path)
+            # Get template for this document
+            template = None
+            if document.plantilla_template:
+                template = document.plantilla_template
+            elif document.plantilla_nombre:
+                # Try to fetch template by name
+                try:
+                    template = FormatTemplate.objects.get(nombre=document.plantilla_nombre)
+                    document.plantilla_template = template
+                except FormatTemplate.DoesNotExist:
+                    # Use default template if not found
+                    try:
+                        template = FormatTemplate.objects.first()
+                    except FormatTemplate.DoesNotExist:
+                        template = None
             else:
-                document.estado = 'rechazado'
-                document.razon_rechazo = f'Formato no soportado: {file_extension}'
-                document.save()
-                return
+                # Fallback to first available template
+                try:
+                    template = FormatTemplate.objects.first()
+                except:
+                    template = None
+            
+            # If template found, use it; otherwise validate with default rules
+            if template:
+                template_data = {
+                    'elementos_requeridos': template.elementos_requeridos,
+                    'permitir_sin_ocr': template.permitir_sin_ocr
+                }
+                # Extraer elementos críticos y mínimo si existen
+                if '__elementos_criticos__' in template.elementos_requeridos:
+                    template_data['elementos_criticos'] = template.elementos_requeridos['__elementos_criticos__']
+                if '__minimo_elementos__' in template.elementos_requeridos:
+                    template_data['minimo_elementos'] = template.elementos_requeridos['__minimo_elementos__']
+                
+                is_valid, missing_elements, element_status = DocumentValidator.validate_with_template(
+                    file_path, 
+                    template_data
+                )
+            else:
+                # Fallback: use basic validation by file type
+                file_extension = os.path.splitext(file_path)[1].lower()
+                
+                if file_extension == '.pdf':
+                    is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path)
+                elif file_extension in ['.jpg', '.jpeg', '.png', '.gif']:
+                    is_valid, missing_elements, element_status = DocumentValidator.validate_image(file_path)
+                else:
+                    document.estado = 'rechazado'
+                    document.razon_rechazo = f'Formato no soportado: {file_extension}'
+                    document.save()
+                    return
             
             # Update document status
             if is_valid:
                 document.estado = 'aprobado'
                 document.razon_rechazo = ''
                 document.diferencias = []
+                document.elemento_status = element_status  # Guardar qué elementos se encontraron
             else:
                 document.estado = 'rechazado'
                 document.razon_rechazo = DocumentValidator.get_validation_message(missing_elements)
+                document.elemento_status = element_status  # Guardar status de elementos incluso en rechazo
                 # Store detailed information about missing elements
                 element_descriptions = {
                     'fecha': {
@@ -88,6 +161,22 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     'sello': {
                         'requerido': 'Sello oficial de la Universidad ULEAM',
                         'problema': 'No se detectó el sello oficial de la universidad'
+                    },
+                    'estudiante': {
+                        'requerido': 'Nombre completo del estudiante solicitante',
+                        'problema': 'No se detectó el nombre del estudiante en el documento'
+                    },
+                    'cedula': {
+                        'requerido': 'Cédula de identidad del estudiante (ej: 1234567890)',
+                        'problema': 'No se encontró la cédula del estudiante en el documento'
+                    },
+                    'firma': {
+                        'requerido': 'Firma o rúbrica del estudiante solicitante',
+                        'problema': 'No se detectó la firma del estudiante - ELEMENTO CRÍTICO'
+                    },
+                    'periodo': {
+                        'requerido': 'Período académico (ej: 2026-1)',
+                        'problema': 'No se encontró el período académico especificado'
                     }
                 }
                 

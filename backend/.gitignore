@@ -3,3 +3,5 @@
 
 # Common ignores
 node_modules
+
+/media

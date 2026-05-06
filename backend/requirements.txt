@@ -1,9 +1,11 @@
 Django==4.2.7
 djangorestframework==3.14.0
 django-cors-headers==4.3.1
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.12
 python-dotenv==1.0.0
-pdf2image==1.16.3
-pytesseract==0.3.10
 pillow==10.1.0
 numpy==1.24.3
+
+# OCR y PDF (ahora instalados con Tesseract del sistema)
+pdf2image==1.16.3
+pytesseract==0.3.10

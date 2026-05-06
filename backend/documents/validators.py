@@ -41,6 +41,109 @@ class DocumentValidator:
     }
     
     @staticmethod
+    def validate_with_template(file_path: str, template_data: Optional[Dict] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
+        """
+        Validar PDF con una plantilla específica
+        
+        Args:
+            file_path: Ruta del archivo PDF
+            template_data: Dict con {"elementos_requeridos": {...}, "permitir_sin_ocr": bool}
+        
+        Returns:
+            Tuple de (is_valid, missing_elements, element_status)
+        """
+        # Usar plantilla si se proporciona, si no usar elementos por defecto
+        elementos_requeridos = template_data.get('elementos_requeridos', DocumentValidator.REQUIRED_ELEMENTS) if template_data else DocumentValidator.REQUIRED_ELEMENTS
+        permitir_sin_ocr = template_data.get('permitir_sin_ocr', True) if template_data else True
+        
+        # Obtener elementos críticos y mínimo requerido (nuevos parámetros)
+        elementos_criticos = template_data.get('elementos_criticos', []) if template_data else []
+        minimo_elementos = template_data.get('minimo_elementos', max(2, len(elementos_requeridos) // 2)) if template_data else max(2, len(elementos_requeridos) // 2)
+        
+        try:
+            if not PDF2IMAGE_AVAILABLE:
+                # Sin PDF2IMAGE no podemos hacer mucho - rechazar
+                return False, list(elementos_requeridos.keys()), {}
+            
+            missing_elements = []
+            element_status = {elem: False for elem in elementos_requeridos.keys() if not elem.startswith('__')}
+            
+            # Leer PDF y convertir a imágenes
+            with open(file_path, 'rb') as f:
+                pdf_bytes = f.read()
+            
+            # Validar tamaño mínimo del archivo
+            if len(pdf_bytes) < 1000:  # Menos de 1KB es sospechoso
+                return False, ['Archivo PDF muy pequeño o corrupto'], element_status
+            
+            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
+            
+            if not images:
+                return False, ['No se pudo procesar el PDF'], element_status
+            
+            image = images[0]
+            
+            # Intentar extraer texto con OCR
+            text = DocumentValidator._extract_text_from_image(image)
+            text_lower = text.lower() if text else ""
+            
+            # VALIDACIÓN INTELIGENTE:
+            # Primero, validar estructura del documento
+            has_content = DocumentValidator._validate_document_structure(image)
+            
+            # Contar elementos encontrados
+            elements_found = 0
+            elementos_requeridos_clean = {k: v for k, v in elementos_requeridos.items() if not k.startswith('__')}
+            
+            for element, keywords in elementos_requeridos_clean.items():
+                if any(keyword in text_lower for keyword in keywords):
+                    element_status[element] = True
+                    elements_found += 1
+                else:
+                    missing_elements.append(element)
+            
+            # === LÓGICA DE DECISIÓN MÁS ESTRICTA ===
+            
+            # Verificar si faltan elementos CRÍTICOS
+            missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status[elem]]
+            
+            # Si falta algún elemento crítico → SIEMPRE RECHAZA
+            if missing_critical:
+                return False, missing_elements, element_status
+            
+            # Si extrae MUCHO texto (>200 chars) → VALIDACIÓN ESTRICTA
+            if len(text_lower) > 200:
+                # Requiere el mínimo especificado o 70% del total
+                threshold = max(minimo_elementos, int(len(elementos_requeridos_clean) * 0.7))
+                if elements_found >= threshold:
+                    return True, [], element_status
+                else:
+                    return False, missing_elements, element_status
+            
+            # Si extrae POCO texto (50-200 chars) → MODERADO
+            if len(text_lower) > 50:
+                # Requiere el mínimo especificado
+                if elements_found >= minimo_elementos:
+                    return True, [], element_status
+                else:
+                    return False, missing_elements, element_status
+            
+            # Si extrae MUY POCO texto (<50 chars) → FLEXIBLE
+            if has_content:
+                # Pero requiere al menos elementos críticos + mínimo
+                if elements_found >= minimo_elementos:
+                    return True, [], element_status
+                else:
+                    return False, missing_elements, element_status
+            
+            # Si no tiene contenido visual ni texto → RECHAZAR
+            return False, ['No se detectó contenido en el documento'], element_status
+            
+        except Exception as e:
+            print(f"Error en validación con plantilla: {e}")
+            return False, [f'Error al validar: {str(e)}'], {}
+    
+    @staticmethod
     def validate_pdf(file_path: str) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
         Validate a PDF document for ULEAM requirements
@@ -245,6 +348,56 @@ class DocumentValidator:
             pass
     
     @staticmethod
+    def _validate_document_structure(image: Image.Image) -> bool:
+        """
+        Validar si la imagen tiene contenido visual
+        Retorna True si parece ser un documento real con contenido
+        """
+        try:
+            import numpy as np
+            width, height = image.size
+            
+            # Documento muy pequeño = sospechoso
+            if width < 300 or height < 300:
+                return False
+            
+            # Convertir a escala de grises
+            img_array = np.array(image.convert('L'))
+            
+            # Calcular brillo promedio
+            brightness = np.mean(img_array)
+            
+            # Calcular contraste (desviación estándar)
+            contrast = np.std(img_array)
+            
+            # Si es muy brillante (casi blanco) → documento vacío/blanco
+            if brightness > 240:
+                return False
+            
+            # Si es muy oscuro → documento corrupto/negro
+            if brightness < 15:
+                return False
+            
+            # Si tiene muy poco contraste (todo gris) → sin contenido
+            if contrast < 10:
+                return False
+            
+            # Si tiene buen brillo (100-200) y buen contraste (>20) → parece documento real
+            if 60 < brightness < 230 and contrast > 15:
+                return True
+            
+            # Fallback: si está dentro de rango razonable → asumir que tiene contenido
+            return True
+            
+        except ImportError:
+            # Si numpy no disponible, asumir que tiene contenido
+            return True
+        except Exception as e:
+            print(f"Error validando estructura: {e}")
+            # Por seguridad, asumir que tiene contenido
+            return True
+    
+    @staticmethod
     def get_validation_message(missing_elements: List[str]) -> str:
         """Generate user-friendly validation message"""
         element_names = {
@@ -266,3 +419,45 @@ class DocumentValidator:
         else:
             items = ", ".join(missing_names[:-1])
             return f"Faltan: {items} y {missing_names[-1]}"
+    
+    @staticmethod
+    def detect_document_type(file_path: str) -> str:
+        """
+        Detectar automáticamente si un PDF es digital o escaneado
+        
+        Returns:
+            "digital" si tiene texto extraíble
+            "escaneado" si es principalmente imagen
+            "desconocido" si no se puede determinar
+        """
+        if not PDF2IMAGE_AVAILABLE:
+            return "desconocido"
+        
+        try:
+            with open(file_path, 'rb') as f:
+                pdf_bytes = f.read()
+            
+            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
+            if not images:
+                return "desconocido"
+            
+            image = images[0]
+            
+            # Intentar extraer texto
+            text = DocumentValidator._extract_text_from_image(image)
+            text = text.strip() if text else ""
+            
+            # Si se extrae suficiente texto → digital
+            # Umbral: al menos 50 caracteres de texto válido
+            if len(text) > 50:
+                # Verificar que no sea principalmente ruido OCR
+                word_count = len(text.split())
+                if word_count > 10:
+                    return "digital"
+            
+            # Si no hay texto suficiente → escaneado
+            return "escaneado"
+            
+        except Exception as e:
+            print(f"Error detectando tipo de documento: {e}")
+            return "desconocido"

@@ -44,6 +44,9 @@ class DocumentValidator:
     def validate_pdf(file_path: str) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
         Validate a PDF document for ULEAM requirements
+        Handles both:
+        - Digital PDFs (with searchable text)
+        - Scanned PDFs (images converted to PDF)
         
         Returns:
             Tuple of (is_valid, missing_elements, element_status)
@@ -67,6 +70,7 @@ class DocumentValidator:
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
             
+            # Try to extract images from first page (for scanned PDFs)
             images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
             
             if not images:
@@ -77,12 +81,6 @@ class DocumentValidator:
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
             
-            # If no text extracted, validate structure at least
-            if not text:
-                DocumentValidator._validate_structure(image, element_status)
-                missing_elements = [k for k, v in element_status.items() if not v]
-                return len(missing_elements) == 0, missing_elements, element_status
-            
             # Validate each required element
             for element, keywords in DocumentValidator.REQUIRED_ELEMENTS.items():
                 if any(keyword in text_lower for keyword in keywords):
@@ -90,8 +88,16 @@ class DocumentValidator:
                 else:
                     missing_elements.append(element)
             
-            # Additional validations
-            DocumentValidator._validate_structure(image, element_status)
+            # Additional structural validations for scanned PDFs
+            if not text:
+                # If no text extracted, validate structure for scanned documents
+                DocumentValidator._validate_structure(image, element_status)
+                missing_elements = [k for k, v in element_status.items() if not v]
+                return len(missing_elements) == 0, missing_elements, element_status
+            else:
+                # Text was extracted (digital PDF or good quality scan)
+                # Do structural validation anyway
+                DocumentValidator._validate_structure(image, element_status)
             
             # Check for document code pattern
             if not re.search(DocumentValidator.CODE_PATTERN, text):

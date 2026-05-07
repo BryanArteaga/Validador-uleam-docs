@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
-import { Download, Eye, RefreshCw, Copy, Trash2, Monitor, FileText, Check, X, ExternalLink } from "lucide-react"
+import { Download, Eye, RefreshCw, Copy, Trash2, Monitor, FileText, Check, X, ExternalLink, ChevronRight } from "lucide-react"
 
 interface DocumentsTableProps {
   documents: Document[]
@@ -316,10 +316,17 @@ export function DocumentsTable({
                         key={elemento}
                         className="text-xs sm:text-sm p-2 rounded"
                       >
-                        <span className={`font-bold ${encontrado ? 'text-success' : 'text-destructive'}`}>
-                          {encontrado ? '✓' : '✗'}
-                        </span>
-                        <span className="ml-1 capitalize">{elemento}</span>
+                        {encontrado ? (
+                          <>
+                            <Check className="h-4 w-4 inline text-success font-bold mr-1" />
+                            <span className="capitalize">{elemento}</span>
+                          </>
+                        ) : (
+                          <>
+                            <X className="h-4 w-4 inline text-destructive font-bold mr-1" />
+                            <span className="capitalize">{elemento}</span>
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -330,13 +337,16 @@ export function DocumentsTable({
               {selectedDocument.differences && selectedDocument.differences.length > 0 && (
                 <details className="group">
                   <summary className="cursor-pointer font-semibold text-sm text-destructive hover:text-destructive/80 flex items-center gap-2">
-                    <span className="text-lg">▶</span>
+                    <ChevronRight className="h-4 w-4 group-open:rotate-90 transition-transform" />
                     <span>Por qué fue rechazado ({selectedDocument.differences.length} elemento{selectedDocument.differences.length !== 1 ? 's' : ''})</span>
                   </summary>
                   <div className="space-y-2 mt-3 pl-4 border-l-2 border-destructive/30">
                     {selectedDocument.differences.map((diff, idx) => (
                       <div key={idx} className="text-xs sm:text-sm space-y-1">
-                        <p className="font-semibold text-destructive">❌ {diff.elemento.toUpperCase()}</p>
+                        <p className="font-semibold text-destructive flex items-center gap-1">
+                          <X className="h-3 w-3" />
+                          {diff.elemento.toUpperCase()}
+                        </p>
                         <p className="text-muted-foreground italic">{diff.problema}</p>
                       </div>
                     ))}

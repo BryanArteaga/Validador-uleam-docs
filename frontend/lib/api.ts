@@ -16,6 +16,7 @@ interface BackendDocument {
   usuario: number
   usuario_nombre: string
   archivo: string
+  archivo_url?: string
   estado: string
   plantilla: string
   tipo_detectado?: "digital" | "escaneado" | "desconocido" | null
@@ -43,24 +44,15 @@ function convertBackendDocument(doc: BackendDocument): Document {
     second: "2-digit",
   })
 
-  // Construir URL del archivo - ROBUSTA
+  // Construir URL del archivo - SIMPLE Y SEGURO
   let fileUrl: string | undefined
-  if (doc.archivo) {
-    let filePath = doc.archivo
-    
-    // Si ya es una URL completa, úsala directamente
-    if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
-      // Limpiar cualquier duplicación de 'http://' o 'https://'
-      const httpIndex = filePath.lastIndexOf('http')
-      if (httpIndex > 0) {
-        filePath = filePath.substring(httpIndex)
-      }
-      fileUrl = filePath
-    } else {
-      // Es una ruta relativa - construir URL completa
-      filePath = filePath.replace(/^media\//, '').replace(/^\//, '')
-      fileUrl = `${API_BASE_URL.replace('/api', '')}/media/${filePath}`
-    }
+  if (doc.archivo_url) {
+    // Usar la ruta relativa que retorna el backend
+    fileUrl = `${API_BASE_URL.replace('/api', '')}/media/${doc.archivo_url}`
+  } else if (doc.archivo) {
+    // Fallback: si no está archivo_url, usar archivo
+    const filePath = doc.archivo.replace(/^media\//, '').replace(/^\//, '')
+    fileUrl = `${API_BASE_URL.replace('/api', '')}/media/${filePath}`
   }
 
   return {

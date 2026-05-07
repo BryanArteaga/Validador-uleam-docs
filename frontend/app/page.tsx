@@ -8,7 +8,7 @@ import { StatsCard } from "@/components/stats-card"
 import { UploadZone } from "@/components/upload-zone"
 import { DocumentsTable } from "@/components/documents-table"
 import { mockUser } from "@/lib/mock-data"
-import { getDocuments, uploadDocument, retryValidation } from "@/lib/api"
+import { getDocuments, uploadDocument, retryValidation, clearDocumentHistory } from "@/lib/api"
 import type { Document, DocumentStatus } from "@/lib/types"
 
 export default function ValidationPage() {
@@ -92,10 +92,21 @@ export default function ValidationPage() {
     }
   }, [documents])
 
-  const handleClearHistory = useCallback(() => {
-    if (confirm("¿Está seguro que desea limpiar el historial de documentos?")) {
-      setDocuments([])
-      setFilterStatus(null)
+  const handleClearHistory = useCallback(async () => {
+    if (confirm("¿Está seguro que desea limpiar el historial de documentos? Esta acción no se puede deshacer.")) {
+      try {
+        const success = await clearDocumentHistory()
+        if (success) {
+          setDocuments([])
+          setFilterStatus(null)
+          alert("Historial limpiado correctamente")
+        } else {
+          alert("Error al limpiar el historial")
+        }
+      } catch (error) {
+        console.error("Error clearing history:", error)
+        alert("Error al limpiar el historial")
+      }
     }
   }, [])
 

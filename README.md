@@ -1,403 +1,310 @@
-# Validador de Documentos ULEAM
+# 📄 Validador de Documentos ULEAM
 
 Sistema de validación automática de documentos PDF para la Universidad Laica Eloy Alfaro de Manabí (ULEAM).
 
-## Arquitectura
-
-### Frontend
-- Next.js 16 (App Router) + TypeScript
-- Tailwind CSS + Shadcn/ui
-- Validación de uploads en cliente
-
-### Backend
-- Django 4.2 + Django REST Framework
-- PostgreSQL (Neon - cloud) para producción
-- OCR con Tesseract + pdf2image para procesamiento de documentos
+**Detecta automáticamente si los documentos son digitales o escaneados, valida elementos requeridos y proporciona retroalimentación clara.**
 
 ---
 
-## 🚀 Instalación Rápida
+## 🏗️ Arquitectura del Proyecto
 
-### 📋 Prerequisitos del Sistema
+### Frontend
+- **Next.js 16** (App Router) + TypeScript
+- **Tailwind CSS** + Shadcn/ui
+- **Validación de uploads** en cliente
+- **Iconos Lucide React**
 
-**Sistema Operativo:**
-- Linux, macOS o Windows
+### Backend
+- **Django 4.2** + Django REST Framework
+- **SQLite/PostgreSQL** para base de datos
+- **Tesseract OCR 5.5.2** + pdf2image para procesamiento
+- **Python 3.9+**
 
-**Software requerido:**
-- Python 3.9+
-- Node.js 18+
-- Git
+---
 
-**⚠️ IMPORTANTE: Dependencias de OCR y PDF**
+## ⚙️ Prerequisitos del Sistema
 
-Las siguientes herramientas DEBEN estar instaladas para que el sistema de validación funcione:
+### Windows
 
-#### Windows
+#### 1. Instalar Tesseract (OCR para escaneos)
 ```powershell
-# Opción 1: Manual
-# 1. Descargar Tesseract: https://github.com/UB-Mannheim/tesseract/wiki
-# 2. Descargar Poppler: https://github.com/oschwartz10612/poppler-windows/releases/
-# 3. Instalar ambos e incluir en PATH
+# Opción A: Con Chocolatey
+choco install tesseract
 
-# Opción 2: Con Chocolatey
-choco install tesseract poppler
+# Opción B: Manual
+# 1. Descargar: https://github.com/UB-Mannheim/tesseract/wiki
+# 2. Instalar en: C:\Program Files\Tesseract-OCR
+# 3. Abrir PowerShell como admin y verificar:
+tesseract --version
 ```
-#### Verificar instalación
-```bash
+
+#### 3. Instalar Poppler (para procesar PDFs)
+```powershell
+# Opción A: Con Chocolatey
+choco install poppler
+
+# Opción B: Manual
+# 1. Descargar: https://github.com/oschwartz10612/poppler-windows/releases
+# 2. Extraer en: C:\Program Files\poppler
+# 3. Verificar:
+pdftoppm --version
+```
+
+#### 4. Verificar instalación
+```powershell
+# Ejecutar en PowerShell:
 tesseract --version
 pdftoppm --version
 ```
 
 ---
 
-## 🔧 Configuración
+### Linux (Ubuntu/Debian)
 
-### 1️⃣ Backend (Django)
+#### 1. Actualizar sistema
+```bash
+sudo apt update && sudo apt upgrade -y
+```
 
-#### Crear archivo `.env` ⭐ REQUERIDO
+#### 2. Instalar Tesseract (OCR)
+```bash
+# Instalar Tesseract + idioma español
+sudo apt install -y tesseract-ocr tesseract-ocr-spa
+
+# Verificar:
+tesseract --version
+```
+
+#### 3. Instalar Poppler (PDFs)
+```bash
+# Instalar Poppler
+sudo apt install -y poppler-utils
+
+# Verificar:
+pdftoppm --version
+```
+
+---
+
+## 📦 Instalación del Proyecto
+
+### 1 Configurar Backend (Django)
+
+#### Windows (PowerShell)
+
+```powershell
+# 1. Navegar a backend
+cd backend
+
+# 2. Crear entorno virtual
+python -m venv venv
+.\venv\Scripts\Activate
+
+# 3. Instalar dependencias
+pip install -r requirements.txt
+
+# 4. Crear archivo .env (IMPORTANTE)
+# Crear archivo: backend\.env
+```
+
+**Contenido de `backend\.env`:**
 ```env
-# Base de datos Neon (obligatorio)
-DATABASE_URL='postgresql://neondb_owner:npg_g3Ky9SkxvUam@ep-lively-cloud-anm601ij-pooler.c-6.us-east-1.aws.neon.tech/validator_docs?sslmode=require&channel_binding=require'
+# para PostgreSQL Neon:
+# DATABASE_URL='postgresql://neondb_owner:npg_g3Ky9SkxvUam@ep-lively-cloud-anm601ij-pooler.c-6.us-east-1.aws.neon.tech/validator_docs?sslmode=require&channel_binding=require'
 
 # Seguridad
+DEBUG=True
 DJANGO_SECRET_KEY='sk_9f3a7c1e-4b8d2a6f-91c5e0b3-7d4a2f9c-8e1b6d3a5c0f2e7a'
-DEBUG=False
 ```
 
-#### Instalar dependencias Python
-```bash
-pip install -r requirements.txt
-```
-
-#### Ejecutar migraciones
-```bash
+```powershell
+# 5. Aplicar migraciones
 python manage.py migrate
-```
-#### Iniciar servidor de desarrollo
-```bash
+
+# 6. Cargar plantillas (IMPORTANTE)
+python manage.py shell -c "from documents.fixtures import load_templates; load_templates()"
+
+# 7. Iniciar servidor
 python manage.py runserver 0.0.0.0:8000
 ```
 
 ✅ **Backend disponible en:** `http://localhost:8000/api`
 
-### 2️⃣ Frontend (Next.js)
+---
 
-#### Instalar dependencias
-```bash
+### 3️⃣ Configurar Frontend (Next.js)
+
+#### Windows (PowerShell)
+
+```powershell
+# 1. Abrir nueva ventana de PowerShell
+# 2. Navegar a frontend
+cd frontend
+
+# 3. Instalar dependencias
 npm install
-# O si usas pnpm:
-pnpm install
-```
 
-#### Crear archivo `.env.local`
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000/api
-```
+# 4. Crear archivo .env.local
+"NEXT_PUBLIC_API_URL=http://localhost:8000/api" | Out-File .env.local
 
-#### Iniciar servidor de desarrollo
-```bash
+# 5. Iniciar servidor de desarrollo
 npm run dev
-# O si usas pnpm:
-pnpm dev
 ```
 
 ✅ **Frontend disponible en:** `http://localhost:3000`
 
 ---
 
-## 🔍 Sistema de Validación
+## 🎯 Uso del Sistema
 
-### ¿Qué Valida?
+### Flujo de trabajo
 
-El sistema verifica automáticamente que los documentos contengan estos 6 elementos:
+1. **Usuario sube un PDF** en `http://localhost:3000`
+2. **Backend detecta tipo** (digital o escaneado)
+3. **Sistema valida elementos** según plantilla
+4. **Resultado: APROBADO o RECHAZADO**
+5. **Usuario ve detalles** de qué falta (si fue rechazado)
+6. **Puede descargar** PDF para revisar
 
-| Elemento | Validación | Descripción |
-|----------|-----------|-------------|
-| **Fecha** | ✓ Búsqueda de fechas válidas | Cualquier fecha reconocible en el documento |
-| **Código** | ✓ Patrón PAA-01-F-002 | Formato oficial ULEAM |
-| **Logo** | ✓ Búsqueda visual/textual | Logo de ULEAM debe estar presente |
-| **Firma** | ✓ Texto de firma o rúbrica | Firma digital o manuscrita |
-| **Contenido** | ✓ Análisis estructural | Documento debe tener contenido válido (no vacío) |
-| **Sello** | ✓ Búsqueda de sello/timbre | Sello oficial de la universidad |
+### Plantillas disponibles
 
-### Tipos de Documentos Soportados
+1. **Calendario de Labores** (PAA-01-F-001)
+2. **Horario del Docente** (PAA-01-F-003)
+3. **Solicitud de Prácticas Preprofesionales** (PAP-01-F-006)
 
-#### 1. PDFs Digitales (Born-digital)
+---
+
+## 🔍 Troubleshooting
+
+### Error: "tesseract not found"
+```powershell
+# Windows: Agregar a PATH
+# Sistema → Variables de entorno → Path
+# Agregar: C:\Program Files\Tesseract-OCR
+
+# Linux: Instalar
+sudo apt install tesseract-ocr
 ```
-Características:
-- Generados en Word, Google Docs, LibreOffice, etc.
-- Contienen texto editable/seleccionable
-- Extracción de texto: DIRECTA
 
-Proceso:
-PDF (digital) → Extrae texto → Análisis de keywords → RESULTADO
+### Error: "pdf2image - pdftoppm not found"
+```powershell
+# Windows: Instalar Poppler
+choco install poppler
+
+# Linux:
+sudo apt install poppler-utils
 ```
 
-#### 2. PDFs Escaneados (Scanned)
+### Error: "Database connection failed"
+```bash
+# Verificar que el backend esté corriendo
+python manage.py migrate
+python manage.py runserver
 ```
-Características:
-- Documentos físicos fotografiados o escaneados
-- Son imágenes dentro de un contenedor PDF
-- Extracción de texto: OCR (Tesseract)
 
-Proceso:
-PDF (escaneo) → Convierte a imagen → OCR (Tesseract) → Análisis → RESULTADO
+### Error: "CORS blocked"
+- Verificar que `NEXT_PUBLIC_API_URL=http://localhost:8000/api` está en `.env.local`
+- Backend debe estar en puerto 8000
+
+---
+
+## 📝 Comandos Útiles
+
+### Backend
+```bash
+# Migraciones
+python manage.py makemigrations
+python manage.py migrate
+
+# Shell interactivo
+python manage.py shell
+
+# Cargar datos iniciales
+python manage.py shell -c "from documents.fixtures import load_templates; load_templates()"
+
+# Limpiar BD (dev only)
+python manage.py flush --noinput
+```
+
+### Frontend
+```bash
+# Build para producción
+npm run build
+
+# Iniciar producción
+npm start
+
+# Linting
+npm run lint
 ```
 
 ---
 
-## 📊 Estructura de Carpetas
+## 📂 Estructura del Proyecto
 
 ```
 Validador-uleam-docs/
 ├── backend/
-│   ├── config/              # Configuración Django
-│   │   ├── settings.py      # Settings (CORS, DB, etc)
-│   │   ├── urls.py          # Rutas principales
-│   │   ├── wsgi.py
-│   │   └── asgi.py
-│   ├── documents/           # App principal
-│   │   ├── models.py        # Modelo Document
-│   │   ├── views.py         # API ViewSets
-│   │   ├── serializers.py   # DRF Serializers
-│   │   ├── validators.py    # ⭐ Lógica OCR/PDF
-│   │   └── migrations/
+│   ├── documents/
+│   │   ├── models.py         # Modelos: Document, FormatTemplate
+│   │   ├── validators.py     # Lógica de validación
+│   │   ├── views.py          # Endpoints API
+│   │   ├── serializers.py    # JSON serialization
+│   │   ├── fixtures.py       # Plantillas iniciales
+│   │   └── urls.py
+│   ├── config/
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── media/documentos/     # PDFs subidos
 │   ├── manage.py
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── .env                  # Variables de entorno (crear)
+│
 ├── frontend/
-│   ├── app/                 # Rutas (App Router)
-│   ├── components/          # Componentes React
-│   │   ├── upload-zone.tsx
+│   ├── app/                  # Next.js App Router
+│   ├── components/
 │   │   ├── documents-table.tsx
-│   │   ├── status-panel.tsx
-│   │   └── ...
+│   │   ├── upload-form.tsx
+│   │   └── ui/               # Shadcn components
 │   ├── lib/
-│   │   ├── api.ts          # ⭐ Cliente HTTP → Backend
-│   │   ├── types.ts        # Tipos TypeScript
-│   │   └── mock-data.ts
-│   └── package.json
+│   │   ├── api.ts            # API client
+│   │   └── types.ts          # TypeScript types
+│   ├── styles/               # Tailwind
+│   ├── package.json
+│   ├── next.config.mjs
+│   ├── tsconfig.json
+│   └── .env.local            # Variables de entorno (crear)
+│
 └── README.md
 ```
 
 ---
 
-## 🔌 API RESTful
+## 🔐 Seguridad (Importante para Producción)
 
-### Endpoints Disponibles
+Antes de desplegar:
 
-```
-GET    /api/documents/           Listar documentos
-POST   /api/documents/           Crear (upload + validar)
-GET    /api/documents/{id}/      Obtener documento
-PATCH  /api/documents/{id}/      Actualizar (reintentar)
-DELETE /api/documents/{id}/      Eliminar
-```
-
-### Ejemplo: Upload de Documento
-
-```bash
-curl -X POST http://localhost:8000/api/documents/ \
-  -F "archivo=@documento.pdf" \
-  -F "plantilla=Informe de Vinculación" \
-  -F "usuario=1" \
-  -F "estado=pendiente"
-```
-
-**Respuesta (Ejemplo):**
-```json
-{
-  "id": 1,
-  "archivo": "documentos/2026/05/documento.pdf",
-  "estado": "aprobado",
-  "plantilla": "Informe de Vinculación",
-  "tiempo_validacion": 2500,
-  "razon_rechazo": "",
-  "diferencias": [],
-  "fecha_carga": "2026-05-05T14:30:00Z",
-  "fecha_validacion": "2026-05-05T14:30:02.5Z"
-}
-```
+1. **Cambiar DEBUG a False** en `.env`
+2. **Generar SECRET_KEY** aleatorio
+3. **Configurar ALLOWED_HOSTS** correctamente
+4. **Usar HTTPS** en producción
+5. **Configurar CORS** para dominios específicos
+6. **Usar PostgreSQL** en producción (no SQLite)
 
 ---
 
-## 💾 Base de Datos
+## 📞 Soporte
 
-### Usar Neon PostgreSQL (⭐ Recomendado)
+Si encuentras problemas:
 
-1. Crear cuenta en [https://neon.tech](https://neon.tech)
-2. Crear proyecto → Nueva BD
-3. Copiar `DATABASE_URL` a archivo `.env`
-4. Ejecutar migraciones: `python manage.py migrate`
-
-### Base de datos local PostgreSQL (Fallback)
-
-Si `DATABASE_URL` no está en `.env`, Django usará:
-
-```python
-# En settings.py (fallback automático)
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.getenv('DB_NAME', 'validator_docs'),
-        'USER': os.getenv('DB_USER', 'postgres'),
-        'PASSWORD': os.getenv('DB_PASSWORD', 'postgres'),
-        'HOST': os.getenv('DB_HOST', 'localhost'),
-        'PORT': os.getenv('DB_PORT', '5432'),
-    }
-}
-```
-
----
-
-## 📱 Responsive Design
-
-Optimizado para todos los tamaños de pantalla:
-
-- **Mobile:** 320px - 640px (Phones)
-- **Tablet:** 641px - 1024px (Tablets)
-- **Desktop:** 1025px+ (Monitors)
-
-Todos los componentes use Tailwind CSS con breakpoints sm, md, lg para adaptación automática.
-
----
-
-## 🔒 Seguridad
-
-- ✅ CORS configurado únicamente para `localhost:3000`
-- ✅ Validación de archivos (solo PDF aceptados)
-- ✅ Protección CSRF habilitada
-- ✅ Credenciales en variables de entorno (.env no versionado)
-- ✅ DATABASE_URL nunca expuesta en código
-- ✅ DEBUG=False en producción
-
----
-
-## ⚠️ Solución de Problemas
-
-### Error: "pytesseract not found" o "tesseract not installed"
-
-```
-❌ Síntoma: Error al validar documentos escaneados
-
-✅ Solución:
-1. Verifica que tesseract esté instalado:
-   tesseract --version
-
-2. Si no está instalado, sigue instrucciones en "Prerequisitos del Sistema"
-
-3. En Windows, si sigue fallando, configura:
-   En backend/documents/validators.py:
-   import pytesseract
-   pytesseract.pytesseract.pytesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
-```
-
-### Error: "pdf2image error" o "poppler not found"
-
-```
-❌ Síntoma: No se pueden procesar archivos PDF
-
-✅ Solución:
-1. Verifica que poppler esté instalado:
-   pdftoppm --version
-
-2. Si no está instalado, sigue instrucciones en "Prerequisitos del Sistema"
-
-3. En Windows, agrega poppler al PATH después de instalar
-```
-
-### Error: "Cannot connect to database"
-
-```
-❌ Síntoma: django.db.utils.OperationalError
-
-✅ Solución:
-1. Verifica DATABASE_URL en .env está correcto
-2. Si usas Neon, verifica que:
-   - La BD existe
-   - Las credenciales son válidas
-   - Tienes conexión a internet
-3. Para desarrollo local:
-   - Verifica que PostgreSQL está corriendo
-   - Crea BD: createdb validator_docs
-```
-
-### Error: "CORS error" en navegador
-
-```
-❌ Síntoma: No cross-origin access al backend
-
-✅ Solución:
-En backend/config/settings.py, verifica:
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-]
-```
-
-### "Documentos no aparecen" o "Error al crear usuario"
-
-```
-❌ Síntoma: Upload funciona pero sin datos
-
-✅ Solución:
-1. Crea usuario mock:
-   python manage.py shell -c "
-   from django.contrib.auth.models import User
-   User.objects.create_user('mockuser', 'a@a.a', 'mock')
-   "
-
-2. Verificar que la carpeta media/ existe:
-   mkdir backend/media
-```
-
----
-
-## 📚 Referencias y Recursos
-
-- [Django Documentation](https://docs.djangoproject.com/)
-- [Django REST Framework](https://www.django-rest-framework.org/)
-- [Next.js Documentation](https://nextjs.org/docs)
-- [Tesseract-OCR](https://github.com/tesseract-ocr/tesseract)
-- [pdf2image Library](https://github.com/Belval/pdf2image)
-- [Neon PostgreSQL](https://neon.tech)
+1. Verifica que Python 3.9+, Node.js 18+ y Tesseract estén instalados
+2. Comprueba que los puertos 8000 y 3000 están disponibles
+3. Revisa los logs en ambas terminales
+4. Asegúrate de que `.env` y `.env.local` están configurados
 
 ---
 
 ## 📄 Licencia
 
-MIT License - Libre para uso educativo y comercial
-
----
-
-## 👥 Equipo de Desarrollo
-
-Desarrollado para la Universidad Laica Eloy Alfaro de Manabí (ULEAM)
-
-**Stack:**
-- Backend: Django + DRF + OCR
-- Frontend: Next.js + TypeScript + TailwindCSS
-- Database: PostgreSQL (Neon)
-- DevOps: Docker-ready
-
----
-*Desarrollado con ❤️ para ULEAM*
-# Validador de Documentos ULEAM
-
-Sistema completo de validación de documentos PDF para la Universidad Laica Eloy Alfaro de Manabí (ULEAM).
-
-## 🤝 Contribuciones
-
-Las contribuciones son bienvenidas. Por favor:
-1. Haz un fork del proyecto
-2. Crea una rama para tu feature
-3. Commit tus cambios
-4. Push a la rama
-5. Abre un Pull Request
-
-## 📄 Licencia
-
-Este proyecto está bajo licencia MIT.
-
----
-
-**Desarrollado para ULEAM** con ❤️
+Este proyecto es de código cerrado para ULEAM.

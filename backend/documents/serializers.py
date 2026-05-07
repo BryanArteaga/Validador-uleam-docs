@@ -16,22 +16,29 @@ class DocumentSerializer(serializers.ModelSerializer):
     plantilla_nombre = serializers.CharField(write_only=True, required=False)
     plantilla = serializers.CharField(source='plantilla_nombre', read_only=True)
     tipo_detectado = serializers.SerializerMethodField(read_only=True)
+    archivo_url = serializers.SerializerMethodField(read_only=True)
     
     class Meta:
         model = Document
         fields = [
-            'id', 'usuario', 'usuario_nombre', 'archivo', 'estado', 'plantilla', 
+            'id', 'usuario', 'usuario_nombre', 'archivo', 'archivo_url', 'estado', 'plantilla', 
             'plantilla_nombre', 'plantilla_template', 'tiempo_validacion', 
             'razon_rechazo', 'diferencias', 'elemento_status', 'fecha_carga', 'fecha_validacion',
             'tipo_detectado'
         ]
-        read_only_fields = ['id', 'fecha_carga', 'fecha_validacion', 'plantilla', 'plantilla_template', 'tipo_detectado', 'elemento_status']
+        read_only_fields = ['id', 'fecha_carga', 'fecha_validacion', 'plantilla', 'plantilla_template', 'tipo_detectado', 'elemento_status', 'archivo_url']
     
     def get_tipo_detectado(self, obj):
         """Retorna el tipo de documento detectado (digital/escaneado/desconocido)"""
         # Si se detectó durante perform_create, está en _detected_type
         if hasattr(obj, '_detected_type'):
             return obj._detected_type
+        return None
+    
+    def get_archivo_url(self, obj):
+        """Retorna solo la ruta relativa del archivo (sin URL completa)"""
+        if obj.archivo:
+            return obj.archivo.name  # Retorna solo: documentos/2026/05/06/archivo.pdf
         return None
     
     def create(self, validated_data):

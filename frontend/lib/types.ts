@@ -43,8 +43,6 @@ export interface AuthRegisterPayload {
   nombres: string
   apellidos: string
   correo_institucional: string
-  celular: string
-  correo_personal: string
 }
 
 export interface AuthLoginPayload {
@@ -63,6 +61,7 @@ export interface AuthSessionUser {
   username: string
   email: string
   nombre_completo: string
+  cedula?: string
 }
 
 export interface AuthLoginResponse {
@@ -81,5 +80,13 @@ export interface AuthRegisterResponse {
   cedula: string
   must_change_password: boolean
   temp_password_expires_at: string | null
-  temporary_password: string
+}
+
+export interface GenerateFormatPayload {
+  formato: "practicas" | "vinculacion" | "investigacion" | "rubrica"
+  carrera: "TI" | "SOFT" | "AGRONE" | "AGROPE"
+  semestre: number
+  tipo_practicas?: "PPP1" | "PPP2"
+  celular?: string
+  correo_personal?: string
 }

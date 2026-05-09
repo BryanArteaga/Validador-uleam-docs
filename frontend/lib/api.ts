@@ -10,6 +10,7 @@ import {
   AuthRegisterResponse,
   Document,
   DocumentStatus,
+  GenerateFormatPayload,
   ValidationDifference,
 } from "./types"
 
@@ -313,4 +314,31 @@ export async function changePassword(
   }
 
   return data
+}
+
+export async function generateFormatPdf(
+  payload: GenerateFormatPayload,
+  accessToken: string,
+): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/formats/generate-pdf/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    let message = 'No se pudo generar el formato.'
+    try {
+      const data = await response.json()
+      message = data?.detail || data?.message || JSON.stringify(data)
+    } catch {
+      // Keep fallback message
+    }
+    throw new Error(message)
+  }
+
+  return await response.blob()
 }

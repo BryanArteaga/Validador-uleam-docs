@@ -23,18 +23,16 @@ class RegistrationSerializer(serializers.Serializer):
     nombres = serializers.CharField(max_length=150)
     apellidos = serializers.CharField(max_length=150)
     correo_institucional = serializers.EmailField()
-    celular = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    correo_personal = serializers.EmailField(required=False, allow_blank=True)
     carrera = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
     def validate_nombres(self, value):
         if not validar_nombre_apellido(value):
-            raise serializers.ValidationError('Los nombres son obligatorios y no pueden contener números.')
+            raise serializers.ValidationError('Los nombres son obligatorios.')
         return value.strip()
 
     def validate_apellidos(self, value):
         if not validar_nombre_apellido(value):
-            raise serializers.ValidationError('Los apellidos son obligatorios y no pueden contener números.')
+            raise serializers.ValidationError('Los apellidos son obligatorios.')
         return value.strip()
 
     def validate_correo_institucional(self, value):
@@ -53,8 +51,6 @@ class RegistrationSerializer(serializers.Serializer):
         nombres = validated_data['nombres']
         apellidos = validated_data['apellidos']
         carrera = validated_data.get('carrera', '')
-        celular = validated_data.get('celular', '')
-        correo_personal = validated_data.get('correo_personal', '')
 
         if User.objects.filter(username=correo_institucional).exists():
             raise serializers.ValidationError({'correo_institucional': 'Este usuario ya está registrado.'})
@@ -75,8 +71,6 @@ class RegistrationSerializer(serializers.Serializer):
             usuario=usuario,
             nombre_completo=nombre_completo,
             carrera=carrera,
-            celular=celular,
-            correo_personal=correo_personal,
         )
 
         perfil.must_change_password = True

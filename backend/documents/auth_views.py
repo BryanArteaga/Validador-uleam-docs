@@ -2,10 +2,12 @@
 Vistas de autenticación para ULEAM.
 """
 from django.utils import timezone
+from django.core.mail import send_mail
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .auth_serializers import ChangePasswordSerializer, LoginSerializer, RegistrationSerializer
@@ -27,14 +29,39 @@ class RegisterView(APIView):
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
 
+        nombre_completo = result['perfil'].nombre_completo
+        correo_institucional = result['usuario'].email
+        contrasena_temporal = result['contrasena_temporal']
+
+        asunto = 'Credenciales temporales ULEAM'
+        mensaje = (
+            f'Hola {nombre_completo},\n\n'
+            'Tu cuenta institucional ya fue creada.\n\n'
+            f'Correo institucional: {correo_institucional}\n'
+            f'Contraseña temporal: {contrasena_temporal}\n'
+            'Esta contraseña vence en 24 horas.\n\n'
+            'Al iniciar sesión, cambia tu contraseña temporal por una personal.'
+        )
+
+        try:
+            send_mail(
+                asunto,
+                mensaje,
+                None,
+                [correo_institucional],
+                fail_silently=False,
+            )
+        except Exception as exc:
+            result['usuario'].delete()
+            raise ValidationError({'correo_institucional': 'No se pudo enviar el correo institucional con las credenciales temporales.'}) from exc
+
         return Response(
             {
-                'message': 'Registro completado. Las credenciales temporales se mostrarán aquí por ahora y luego se enviarán por correo institucional.',
-                'correo_institucional': result['usuario'].email,
+                'message': 'Registro completado. Se enviaron las credenciales temporales al correo institucional.',
+                'correo_institucional': correo_institucional,
                 'cedula': result['cedula'],
                 'must_change_password': True,
                 'temp_password_expires_at': result['perfil'].temp_password_expires_at,
-                'temporary_password': result['contrasena_temporal'],
             },
             status=status.HTTP_201_CREATED,
         )
@@ -61,6 +88,7 @@ class LoginView(APIView):
                     'username': usuario.username,
                     'email': usuario.email,
                     'nombre_completo': perfil.nombre_completo if perfil else f'{usuario.first_name} {usuario.last_name}'.strip(),
+                    'cedula': perfil.cedula if perfil else None,
                 },
             },
             status=status.HTTP_200_OK,

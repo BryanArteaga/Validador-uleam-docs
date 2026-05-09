@@ -9,5 +9,6 @@ router = DefaultRouter()
 router.register(r'documents', DocumentViewSet, basename='document')
 
 urlpatterns = [
+    path('auth/', include('documents.auth_urls')),
     path('', include(router.urls)),
 ]

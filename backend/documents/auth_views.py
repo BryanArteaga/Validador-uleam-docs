@@ -89,6 +89,8 @@ class LoginView(APIView):
                     'email': usuario.email,
                     'nombre_completo': perfil.nombre_completo if perfil else f'{usuario.first_name} {usuario.last_name}'.strip(),
                     'cedula': perfil.cedula if perfil else None,
+                    'is_staff': usuario.is_staff,
+                    'is_superuser': usuario.is_superuser,
                 },
             },
             status=status.HTTP_200_OK,

@@ -13,8 +13,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .auth_utils import generar_codigo_documento, obtener_periodo_actual
-from .models import Document
+from .auth_utils import obtener_periodo_actual
+from .models import Document, GeneratedDocument
 from .serializers import DocumentSerializer, FormatGenerationSerializer
 from .validators import DocumentValidator
 
@@ -219,82 +219,96 @@ class GenerateFormatPdfView(APIView):
         if not perfil:
             return Response({'detail': 'No se encontro perfil de usuario.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        formato = data['formato']
+        formato = data.get('formato', 'practicas')
         nombre_completo = perfil.nombre_completo or f"{user.first_name} {user.last_name}".strip()
         cedula = perfil.cedula
         fecha_actual = date.today()
 
         try:
             from .generators import GeneradorSolicitudPracticas
-            from reportlab.lib.pagesizes import A4
-            from reportlab.pdfgen import canvas
-        except Exception:
+        except Exception as e:
             return Response(
-                {'detail': 'No se pudo generar el PDF porque falta la dependencia reportlab en el backend.'},
+                {'detail': f'No se pudo cargar el generador PDF: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        if formato == 'practicas':
-            codigo = generar_codigo_documento('FCVT', data['carrera'])
-            pdf_bytes = GeneradorSolicitudPracticas().generar(
-                {
-                    'nombre_estudiante': nombre_completo,
-                    'cedula_estudiante': cedula,
-                    'carrera': data['carrera'],
-                    'semestre': data['semestre'],
-                    'tipo_practicas': data['tipo_practicas'],
-                    'periodo': obtener_periodo_actual(),
-                    'fecha': fecha_actual,
-                    'empresa': '',
-                    'supervisor': '',
-                    'celular': data.get('celular', ''),
-                    'correo_personal': data.get('correo_personal', ''),
-                    'codigo': codigo,
-                }
-            )
-        else:
-            pdf_bytes = self._generar_pdf_generico(
-                A4=A4,
-                canvas=canvas,
-                titulo=self._titulo_formato(formato),
-                nombre_completo=nombre_completo,
-                cedula=cedula,
-                carrera=data['carrera'],
-                semestre=data['semestre'],
-                fecha_actual=fecha_actual,
+        # Solo soportamos formato de prácticas por ahora
+        if formato != 'practicas':
+            return Response(
+                {'detail': f'Formato "{formato}" no soportado aún.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        filename = f"{formato}-{cedula}-{fecha_actual.isoformat()}.pdf"
+        carrera = data['carrera']
+        semestre = data['semestre']
+        tipo_practicas = data.get('tipo_practicas', 'PPP1')
+
+        # Calcular número incremental: contar documentos previos del usuario + 1
+        documentos_previos = GeneratedDocument.objects.filter(usuario=user).count()
+        numero_secuencial = documentos_previos + 1
+
+        # Generar código: FCTV-SOFT-PPP-001
+        codigo = GeneradorSolicitudPracticas.generar_codigo_documento(carrera, numero_secuencial)
+
+        # Preparar datos para generador
+        datos_pdf = {
+            'nombre_estudiante': nombre_completo,
+            'cedula_estudiante': cedula,
+            'carrera': carrera,
+            'semestre': semestre,
+            'tipo_practicas': tipo_practicas,
+            'periodo': obtener_periodo_actual(),
+            'fecha': fecha_actual,
+            'empresa': data.get('empresa', ''),
+            'supervisor': data.get('supervisor', ''),
+            'celular': data.get('celular', ''),
+            'correo_personal': data.get('correo_personal', ''),
+            'codigo': codigo,
+        }
+
+        # Generar PDF
+        try:
+            pdf_bytes = GeneradorSolicitudPracticas().generar(datos_pdf)
+        except Exception as e:
+            return Response(
+                {'detail': f'Error generando PDF: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Guardar en base de datos
+        try:
+            documento = GeneratedDocument.objects.create(
+                usuario=user,
+                codigo=codigo,
+                nombre_estudiante=nombre_completo,
+                cedula_estudiante=cedula,
+                carrera=carrera,
+                facultad='FCTV',
+                semestre=semestre,
+                tipo_practicas=tipo_practicas,
+                fecha=fecha_actual,
+                periodo=obtener_periodo_actual(),
+                empresa=data.get('empresa', ''),
+                supervisor=data.get('supervisor', ''),
+                celular=data.get('celular', ''),
+                correo_personal=data.get('correo_personal', ''),
+            )
+            
+            # Guardar archivo PDF
+            from django.core.files.base import ContentFile
+            documento.pdf_original.save(
+                f"{codigo}.pdf",
+                ContentFile(pdf_bytes),
+                save=True
+            )
+        except Exception as e:
+            # Si falla guardar en BD, aún retornamos el PDF pero hacemos log
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error guardando documento generado: {str(e)}")
+
+        # Retornar PDF
+        filename = f"{codigo}.pdf"
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
-
-    def _titulo_formato(self, formato):
-        titulos = {
-            'vinculacion': 'Solicitud de vinculacion',
-            'investigacion': 'Solicitud de investigacion',
-            'rubrica': 'Rubrica del silabo',
-        }
-        return titulos.get(formato, 'Formato institucional')
-
-    def _generar_pdf_generico(self, titulo, nombre_completo, cedula, carrera, semestre, fecha_actual, A4, canvas):
-        buffer = BytesIO()
-        pdf = canvas.Canvas(buffer, pagesize=A4)
-
-        pdf.setFont('Helvetica-Bold', 16)
-        pdf.drawString(72, 790, titulo)
-
-        pdf.setFont('Helvetica', 11)
-        pdf.drawString(72, 760, f'Fecha: {fecha_actual.strftime("%d/%m/%Y")}')
-        pdf.drawString(72, 740, f'Estudiante: {nombre_completo}')
-        pdf.drawString(72, 720, f'Cedula: {cedula}')
-        pdf.drawString(72, 700, f'Carrera: {carrera}')
-        pdf.drawString(72, 680, f'Semestre: {semestre}')
-
-        pdf.drawString(72, 640, 'Este formato es generado por el sistema de validacion de formatos.')
-        pdf.drawString(72, 620, 'La plantilla final sera completada en la siguiente fase del proyecto.')
-
-        pdf.showPage()
-        pdf.save()
-        buffer.seek(0)
-        return buffer.getvalue()

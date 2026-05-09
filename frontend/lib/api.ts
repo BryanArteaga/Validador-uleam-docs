@@ -2,7 +2,16 @@
  * API client for communicating with Django backend
  */
 
-import { Document, DocumentStatus, ValidationDifference } from "./types"
+import {
+  AuthChangePasswordPayload,
+  AuthLoginPayload,
+  AuthLoginResponse,
+  AuthRegisterPayload,
+  AuthRegisterResponse,
+  Document,
+  DocumentStatus,
+  ValidationDifference,
+} from "./types"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 
@@ -235,4 +244,73 @@ export async function clearDocumentHistory(): Promise<boolean> {
     console.error("[API Error] Error clearing history:", errorMessage)
     return false
   }
+}
+
+export async function registerUser(
+  payload: AuthRegisterPayload,
+): Promise<AuthRegisterResponse> {
+  const response = await fetch(`${API_BASE_URL}/auth/register/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    throw new Error(data?.detail || data?.message || 'No se pudo registrar el usuario')
+  }
+
+  return data
+}
+
+export async function loginUser(
+  payload: AuthLoginPayload,
+): Promise<AuthLoginResponse> {
+  const response = await fetch(`${API_BASE_URL}/auth/login/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message =
+      data?.detail ||
+      data?.password?.[0] ||
+      data?.correo_institucional?.[0] ||
+      data?.non_field_errors?.[0] ||
+      'No se pudo iniciar sesión'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+export async function changePassword(
+  payload: AuthChangePasswordPayload,
+  accessToken: string,
+): Promise<{ message: string }> {
+  const response = await fetch(`${API_BASE_URL}/auth/change-password/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.detail || data?.current_password?.[0] || data?.new_password?.[0] || data?.confirm_password?.[0] || 'No se pudo cambiar la contraseña'
+    throw new Error(message)
+  }
+
+  return data
 }

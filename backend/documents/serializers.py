@@ -5,6 +5,41 @@ from rest_framework import serializers
 from .models import Document, FormatTemplate
 
 
+class FormatGenerationSerializer(serializers.Serializer):
+    FORMATO_CHOICES = [
+        ('practicas', 'Solicitud de practicas pre profesionales'),
+        ('vinculacion', 'Solicitud de vinculacion'),
+        ('investigacion', 'Solicitud de investigacion'),
+        ('rubrica', 'Rubrica del silabo'),
+    ]
+
+    CARRERA_CHOICES = [
+        ('TI', 'Ingenieria en Tecnologia de la Informacion'),
+        ('SOFT', 'Ingenieria en Software'),
+        ('AGRONE', 'Agronegocios'),
+        ('AGROPE', 'Ingenieria Agropecuaria'),
+    ]
+
+    formato = serializers.ChoiceField(choices=FORMATO_CHOICES)
+    carrera = serializers.ChoiceField(choices=CARRERA_CHOICES)
+    semestre = serializers.IntegerField(min_value=1, max_value=9)
+    tipo_practicas = serializers.ChoiceField(choices=[('PPP1', 'PPP1'), ('PPP2', 'PPP2')], required=False)
+    celular = serializers.CharField(max_length=15, required=False, allow_blank=True)
+    correo_personal = serializers.EmailField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        formato = attrs.get('formato')
+        tipo_practicas = attrs.get('tipo_practicas')
+
+        if formato == 'practicas' and not tipo_practicas:
+            raise serializers.ValidationError({'tipo_practicas': 'Este campo es obligatorio para solicitud de practicas.'})
+
+        if formato != 'practicas':
+            attrs['tipo_practicas'] = 'PPP1'
+
+        return attrs
+
+
 class FormatTemplateSerializer(serializers.ModelSerializer):
     class Meta:
         model = FormatTemplate

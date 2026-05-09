@@ -89,12 +89,15 @@ class UserProfile(models.Model):
     nombre_completo = models.CharField(max_length=255)
     cedula = models.CharField(max_length=20, unique=True)  # Ej: 1351156755
     email_institucional = models.EmailField(unique=True)  # Ej: e1351156755@live.uleam.edu.ec
-    carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES)
+    carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES, blank=True, default='')
     facultad = models.CharField(max_length=20, choices=FACULTAD_CHOICES, default='FCVT')
     
     # Datos de contacto adicionales
     celular = models.CharField(max_length=15, blank=True)
     correo_personal = models.EmailField(blank=True)
+    must_change_password = models.BooleanField(default=True)
+    temp_password_expires_at = models.DateTimeField(null=True, blank=True)
+    password_changed_at = models.DateTimeField(null=True, blank=True)
     
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)

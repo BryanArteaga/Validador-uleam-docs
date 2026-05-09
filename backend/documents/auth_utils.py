@@ -2,6 +2,8 @@
 Utilidades para autenticación y gestión de perfiles ULEAM
 """
 import re
+import secrets
+import string
 from django.contrib.auth.models import User
 from .models import UserProfile
 
@@ -17,11 +19,33 @@ def extraer_cedula_de_email(email: str) -> str:
     Returns:
         cedula (string sin la 'e')
     """
-    # Buscar el patrón: e + números antes del @
-    match = re.match(r'e(\d+)@', email)
+    email_normalizado = (email or '').strip().lower()
+
+    # Buscar el patrón exacto: e + números @live.uleam.edu.ec
+    match = re.fullmatch(r'e(\d+)@live\.uleam\.edu\.ec', email_normalizado)
     if match:
         return match.group(1)
     return None
+
+
+def validar_email_institucional(email: str) -> bool:
+    """Valida el formato exacto del correo institucional ULEAM."""
+    email_normalizado = (email or '').strip().lower()
+    return bool(re.fullmatch(r'e\d+@live\.uleam\.edu\.ec', email_normalizado))
+
+
+def validar_nombre_apellido(valor: str) -> bool:
+    """Valida que el nombre o apellido no contenga números."""
+    texto = (valor or '').strip()
+    if not texto:
+        return False
+    return bool(re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'\-\s]+", texto))
+
+
+def generar_contrasena_temporal(longitud: int = 12) -> str:
+    """Genera una contraseña temporal segura y fácil de dictar."""
+    alfabeto = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alfabeto) for _ in range(longitud))
 
 
 def crear_o_actualizar_perfil(
@@ -69,6 +93,12 @@ def crear_o_actualizar_perfil(
     )
     
     return perfil, created
+
+
+def construir_nombre_completo(nombres: str, apellidos: str) -> str:
+    """Une nombres y apellidos en un solo string limpio."""
+    partes = [nombres.strip(), apellidos.strip()]
+    return ' '.join(parte for parte in partes if parte)
 
 
 def obtener_periodo_actual() -> str:

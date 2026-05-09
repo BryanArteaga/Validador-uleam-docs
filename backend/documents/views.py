@@ -1,15 +1,22 @@
 """
 Views for documents app
 """
+from datetime import date
+from io import BytesIO
+import os
+
+from django.http import HttpResponse
+from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
-from django.utils import timezone
+from rest_framework.views import APIView
+
+from .auth_utils import generar_codigo_documento, obtener_periodo_actual
 from .models import Document
-from .serializers import DocumentSerializer
+from .serializers import DocumentSerializer, FormatGenerationSerializer
 from .validators import DocumentValidator
-import os
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
@@ -197,3 +204,97 @@ class DocumentViewSet(viewsets.ModelViewSet):
             document.estado = 'rechazado'
             document.razon_rechazo = f'Error al validar: {str(e)}'
             document.save()
+
+
+class GenerateFormatPdfView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = FormatGenerationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        user = request.user
+        perfil = getattr(user, 'perfil_uleam', None)
+        if not perfil:
+            return Response({'detail': 'No se encontro perfil de usuario.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        formato = data['formato']
+        nombre_completo = perfil.nombre_completo or f"{user.first_name} {user.last_name}".strip()
+        cedula = perfil.cedula
+        fecha_actual = date.today()
+
+        try:
+            from .generators import GeneradorSolicitudPracticas
+            from reportlab.lib.pagesizes import A4
+            from reportlab.pdfgen import canvas
+        except Exception:
+            return Response(
+                {'detail': 'No se pudo generar el PDF porque falta la dependencia reportlab en el backend.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if formato == 'practicas':
+            codigo = generar_codigo_documento('FCVT', data['carrera'])
+            pdf_bytes = GeneradorSolicitudPracticas().generar(
+                {
+                    'nombre_estudiante': nombre_completo,
+                    'cedula_estudiante': cedula,
+                    'carrera': data['carrera'],
+                    'semestre': data['semestre'],
+                    'tipo_practicas': data['tipo_practicas'],
+                    'periodo': obtener_periodo_actual(),
+                    'fecha': fecha_actual,
+                    'empresa': '',
+                    'supervisor': '',
+                    'celular': data.get('celular', ''),
+                    'correo_personal': data.get('correo_personal', ''),
+                    'codigo': codigo,
+                }
+            )
+        else:
+            pdf_bytes = self._generar_pdf_generico(
+                A4=A4,
+                canvas=canvas,
+                titulo=self._titulo_formato(formato),
+                nombre_completo=nombre_completo,
+                cedula=cedula,
+                carrera=data['carrera'],
+                semestre=data['semestre'],
+                fecha_actual=fecha_actual,
+            )
+
+        filename = f"{formato}-{cedula}-{fecha_actual.isoformat()}.pdf"
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+
+    def _titulo_formato(self, formato):
+        titulos = {
+            'vinculacion': 'Solicitud de vinculacion',
+            'investigacion': 'Solicitud de investigacion',
+            'rubrica': 'Rubrica del silabo',
+        }
+        return titulos.get(formato, 'Formato institucional')
+
+    def _generar_pdf_generico(self, titulo, nombre_completo, cedula, carrera, semestre, fecha_actual, A4, canvas):
+        buffer = BytesIO()
+        pdf = canvas.Canvas(buffer, pagesize=A4)
+
+        pdf.setFont('Helvetica-Bold', 16)
+        pdf.drawString(72, 790, titulo)
+
+        pdf.setFont('Helvetica', 11)
+        pdf.drawString(72, 760, f'Fecha: {fecha_actual.strftime("%d/%m/%Y")}')
+        pdf.drawString(72, 740, f'Estudiante: {nombre_completo}')
+        pdf.drawString(72, 720, f'Cedula: {cedula}')
+        pdf.drawString(72, 700, f'Carrera: {carrera}')
+        pdf.drawString(72, 680, f'Semestre: {semestre}')
+
+        pdf.drawString(72, 640, 'Este formato es generado por el sistema de validacion de formatos.')
+        pdf.drawString(72, 620, 'La plantilla final sera completada en la siguiente fase del proyecto.')
+
+        pdf.showPage()
+        pdf.save()
+        buffer.seek(0)
+        return buffer.getvalue()

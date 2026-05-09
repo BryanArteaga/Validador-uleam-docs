@@ -1,15 +1,22 @@
 """
 Views for documents app
 """
+from datetime import date
+from io import BytesIO
+import os
+
+from django.http import HttpResponse
+from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
-from django.utils import timezone
-from .models import Document
-from .serializers import DocumentSerializer
+from rest_framework.views import APIView
+
+from .auth_utils import obtener_periodo_actual
+from .models import Document, GeneratedDocument
+from .serializers import DocumentSerializer, FormatGenerationSerializer
 from .validators import DocumentValidator
-import os
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
@@ -197,3 +204,111 @@ class DocumentViewSet(viewsets.ModelViewSet):
             document.estado = 'rechazado'
             document.razon_rechazo = f'Error al validar: {str(e)}'
             document.save()
+
+
+class GenerateFormatPdfView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = FormatGenerationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        user = request.user
+        perfil = getattr(user, 'perfil_uleam', None)
+        if not perfil:
+            return Response({'detail': 'No se encontro perfil de usuario.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        formato = data.get('formato', 'practicas')
+        nombre_completo = perfil.nombre_completo or f"{user.first_name} {user.last_name}".strip()
+        cedula = perfil.cedula
+        fecha_actual = date.today()
+
+        try:
+            from .generators import GeneradorSolicitudPracticas
+        except Exception as e:
+            return Response(
+                {'detail': f'No se pudo cargar el generador PDF: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Solo soportamos formato de prácticas por ahora
+        if formato != 'practicas':
+            return Response(
+                {'detail': f'Formato "{formato}" no soportado aún.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        carrera = data['carrera']
+        semestre = data['semestre']
+        tipo_practicas = data.get('tipo_practicas', 'PPP1')
+
+        # Calcular número incremental: contar documentos previos del usuario + 1
+        documentos_previos = GeneratedDocument.objects.filter(usuario=user).count()
+        numero_secuencial = documentos_previos + 1
+
+        # Generar código: FCTV-SOFT-PPP-001
+        codigo = GeneradorSolicitudPracticas.generar_codigo_documento(carrera, numero_secuencial)
+
+        # Preparar datos para generador
+        datos_pdf = {
+            'nombre_estudiante': nombre_completo,
+            'cedula_estudiante': cedula,
+            'carrera': carrera,
+            'semestre': semestre,
+            'tipo_practicas': tipo_practicas,
+            'periodo': obtener_periodo_actual(),
+            'fecha': fecha_actual,
+            'empresa': data.get('empresa', ''),
+            'supervisor': data.get('supervisor', ''),
+            'celular': data.get('celular', ''),
+            'correo_personal': data.get('correo_personal', ''),
+            'codigo': codigo,
+        }
+
+        # Generar PDF
+        try:
+            pdf_bytes = GeneradorSolicitudPracticas().generar(datos_pdf)
+        except Exception as e:
+            return Response(
+                {'detail': f'Error generando PDF: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Guardar en base de datos
+        try:
+            documento = GeneratedDocument.objects.create(
+                usuario=user,
+                codigo=codigo,
+                nombre_estudiante=nombre_completo,
+                cedula_estudiante=cedula,
+                carrera=carrera,
+                facultad='FCTV',
+                semestre=semestre,
+                tipo_practicas=tipo_practicas,
+                fecha=fecha_actual,
+                periodo=obtener_periodo_actual(),
+                empresa=data.get('empresa', ''),
+                supervisor=data.get('supervisor', ''),
+                celular=data.get('celular', ''),
+                correo_personal=data.get('correo_personal', ''),
+            )
+            
+            # Guardar archivo PDF
+            from django.core.files.base import ContentFile
+            documento.pdf_original.save(
+                f"{codigo}.pdf",
+                ContentFile(pdf_bytes),
+                save=True
+            )
+        except Exception as e:
+            # Si falla guardar en BD, aún retornamos el PDF pero hacemos log
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error guardando documento generado: {str(e)}")
+
+        # Retornar PDF
+        filename = f"{codigo}.pdf"
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response

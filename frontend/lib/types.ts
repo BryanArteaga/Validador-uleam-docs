@@ -38,3 +38,57 @@ export interface User {
   remainingAttempts: number
   maxAttempts: number
 }
+
+export interface AuthRegisterPayload {
+  nombres: string
+  apellidos: string
+  correo_institucional: string
+}
+
+export interface AuthLoginPayload {
+  correo_institucional: string
+  password: string
+}
+
+export interface AuthChangePasswordPayload {
+  current_password: string
+  new_password: string
+  confirm_password: string
+}
+
+export interface AuthSessionUser {
+  id: number
+  username: string
+  email: string
+  nombre_completo: string
+  cedula?: string
+  is_staff?: boolean
+  is_superuser?: boolean
+}
+
+export interface AuthLoginResponse {
+  message: string
+  tokens: {
+    refresh: string
+    access: string
+  }
+  must_change_password: boolean
+  usuario: AuthSessionUser
+}
+
+export interface AuthRegisterResponse {
+  message: string
+  correo_institucional: string
+  cedula: string
+  must_change_password: boolean
+  temp_password_expires_at: string | null
+}
+
+export interface GenerateFormatPayload {
+  formato: "practicas" | "vinculacion" | "investigacion" | "rubrica"
+  carrera: "TI" | "SOFT" | "AGRONE" | "AGROPE"
+  semestre: number
+  tipo_practicas?: "PPP1" | "PPP2"
+  celular?: string
+  correo_personal?: string
+}

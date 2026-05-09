@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="creator" content="Validador ULEAM" />
+    <style>
+        @page {
+            margin: 2cm 1.5cm 2cm 3cm;
+            size: A4;
+        }
+    </style>
+</head>
+<body>
+    <!-- ENCABEZADO CON LOGO Y CÓDIGOS -->
+    <table cellspacing="0" border="0" cellpadding="0" style="margin-left:0pt;mso-padding-alt:0pt 5.4pt 0pt 5.4pt;border-left:none;border-top:none;border-right:none;border-bottom:none;mso-border-insidev:none;mso-border-insideh:none;width:100%;">
+        <tr>
+            <td width="293" style="width:219.50000000000003pt;padding:0pt 5.3858267716535435pt 0pt 5.3858267716535435pt;border-left:none;border-top:none;border-right:none;border-bottom:none;">
+                {% if logo_url %}<img src="{{ logo_url }}" alt="Logo ULEAM" style="width:2.36cm;height:2.03cm;">{% else %}<em>[LOGO]</em>{% endif %}
+            </td>
+            <td width="293" style="width:219.50000000000003pt;padding:0pt 5.3858267716535435pt 0pt 5.3858267716535435pt;border-left:none;border-top:none;border-right:none;border-bottom:none;">
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;"><strong>NOMBRE DEL DOCUMENTO: </strong></p>
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;text-align:center;"><strong>SOLICITUD PARA PRÁCTICAS PREPROFESIONALES Y PASANTÍAS</strong></p>
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;margin-top:0.5em;"><strong>PROCEDIMIENTO:</strong></p>
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;text-align:center;"><strong>PLANIFICACIÓN, EJECUCIÓN Y SUPERVISIÓN DE PRÁCTICAS PREPROFESIONALES Y PASANTÍAS</strong></p>
+            </td>
+            <td width="321" style="width:240.95000000000002pt;padding:0pt 5.3858267716535435pt 0pt 5.3858267716535435pt;border-left:none;border-top:none;border-right:none;border-bottom:none;">
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;"><strong>CÓDIGO: PAP-01-F-006</strong></p>
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;margin-top:0.5em;"><strong>REVISIÓN: 1</strong></p>
+                <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;margin-top:0.5em;">Página 1 de 1</p>
+            </td>
+        </tr>
+    </table>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Manta</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">,</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">{{ fecha_texto }}</span></p>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">{{ decano_nombre }}</span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Decano</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">/a</span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">{{ facultad_nombre }}</span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Presente</span></p>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">De mi consideración:</span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Por medio del presente, yo </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ nombre_estudiante }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">, con cédula de </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">identidad </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Nº</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ cedula_estudiante }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">estudiante de</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">l </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ semestre_texto }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;SEMESTRE&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">de</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">la carrera</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ carrera_nombre }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">solicito a Usted muy comedidamente, se digne autorizar </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">a mi inclusión en el programa de </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ tipo_practicas_nombre }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">&nbsp;</span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">, </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">durante el periodo académico </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ periodo }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">, para realizar mis practicas del </span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><strong>{{ semestre_texto | lower }}</strong></span><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"> nivel.</span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Por la atención al presente, anticipo mi agradecimiento. </span></p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="text-align:justify;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000">Atentamente,</span></p>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;tab-stops:0.7514166666666666cm;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;border-left:none;border-top:none;border-right:none;border-bottom:none;mso-border-between:none">&nbsp;</p>
+
+    <!-- TABLA DE FIRMA -->
+    <table cellspacing="0" border="0" cellpadding="0" style="margin-left:0pt;mso-padding-alt:0pt 5.4pt 0pt 5.4pt;border-left:none;border-top:none;border-right:none;border-bottom:none;mso-border-insidev:none;mso-border-insideh:none;">
+        <tr style="height:4pt;">
+            <td width="293" style="width:219.50000000000003pt;padding:0pt 5.3858267716535435pt 0pt 5.3858267716535435pt;border-left:none;border-top:1.4999811023622047pt solid #000000;border-right:none;border-bottom:none;">
+                <p style="text-align:center;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><b>___________________________________</b></span></p>
+                <p style="text-align:center;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><b>{{ nombre_estudiante }}</b></span></p>
+                <p style="text-align:center;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><b>Cédula de identidad: {{ cedula_estudiante }}-5</b></span></p>
+                <p style="text-align:center;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none"><span style="font-family:'Times New Roman';font-size:12pt;color:#000000;mso-style-textfill-fill-color:#000000"><b>{{ email_institucional }}</b></span></p>
+            </td>
+            <td width="321" style="width:240.95000000000002pt;padding:0pt 5.3858267716535435pt 0pt 5.3858267716535435pt;border-left:none;border-top:none;border-right:none;border-bottom:none;">
+                <p style="text-align:center;line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;mso-border-left-alt:none;mso-border-top-alt:none;mso-border-right-alt:none;mso-border-bottom-alt:none;mso-border-between:none">&nbsp;</p>
+            </td>
+        </tr>
+    </table>
+
+    <p style="line-height:normal;margin-top:0pt;margin-bottom:0pt;border:none;border-left:none;border-top:none;border-right:none;border-bottom:none;mso-border-between:none">&nbsp;</p>
+</body>
+</html>

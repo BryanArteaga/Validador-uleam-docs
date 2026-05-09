@@ -199,3 +199,65 @@ class DocumentComparison(models.Model):
     
     def __str__(self):
         return f"Comparación {self.documento_generado.codigo} - {self.resultado}"
+
+
+class FormatoDocumento(models.Model):
+    """
+    Template de formato que el QA Manager sube y gestiona.
+    Los estudiantes generan documentos usando estos formatos.
+    """
+    
+    ESTADO_CHOICES = [
+        ('pendiente_revision', 'Pendiente Revisión'),
+        ('aprobado', 'Aprobado'),
+        ('rechazado', 'Rechazado'),
+        ('archivado', 'Archivado'),
+    ]
+    
+    # Identificación
+    nombre = models.CharField(max_length=255)
+    codigo_formato = models.CharField(max_length=50, unique=True)  # Ej: PAP-01-F-006
+    descripcion = models.TextField(blank=True)
+    
+    # Archivo template
+    plantilla_pdf = models.FileField(upload_to='formatos/templates/%Y/%m/%d/')
+    
+    # Campos disponibles que puede llenar el usuario (JSON)
+    campos_disponibles = models.JSONField(
+        default=list,
+        help_text="Lista de campos que el usuario puede llenar: ['nombre_estudiante', 'cedula', ...]"
+    )
+    
+    # Datos de gestión
+    estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default='pendiente_revision')
+    subido_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='formatos_subidos')
+    aprobado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='formatos_aprobados')
+    razon_rechazo = models.TextField(blank=True)
+    
+    # Tipo de documento
+    tipo_documento = models.CharField(
+        max_length=30,
+        choices=[
+            ('solicitud_ppp', 'Solicitud PPP'),
+            ('solicitud_vinculacion', 'Solicitud Vinculación'),
+            ('certificado', 'Certificado'),
+            ('otro', 'Otro'),
+        ],
+        default='solicitud_ppp'
+    )
+    
+    # Timestamps
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        verbose_name = 'Formato Documento'
+        verbose_name_plural = 'Formatos Documentos'
+        ordering = ['-fecha_creacion']
+        indexes = [
+            models.Index(fields=['estado', 'tipo_documento']),
+        ]
+    
+    def __str__(self):
+        return f"{self.codigo_formato} - {self.nombre} ({self.get_estado_display()})"

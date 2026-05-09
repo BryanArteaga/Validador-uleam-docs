@@ -62,6 +62,8 @@ export interface AuthSessionUser {
   email: string
   nombre_completo: string
   cedula?: string
+  is_staff?: boolean
+  is_superuser?: boolean
 }
 
 export interface AuthLoginResponse {

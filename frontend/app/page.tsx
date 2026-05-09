@@ -39,6 +39,7 @@ type AuthNotice = {
 
 type SessionState = {
   accessToken: string
+  access?: string
   refreshToken: string
   username: string
   email: string
@@ -201,6 +202,7 @@ export default function HomePage() {
       const response = await loginUser(payload)
       const nextSession: SessionState = {
         accessToken: response.tokens.access,
+        access: response.tokens.access,
         refreshToken: response.tokens.refresh,
         username: response.usuario.username,
         email: response.usuario.email,
@@ -241,6 +243,22 @@ export default function HomePage() {
   const [newPasswordInput, setNewPasswordInput] = useState("")
   const [confirmPasswordInput, setConfirmPasswordInput] = useState("")
   const [changingPassword, setChangingPassword] = useState(false)
+
+  const handleLogout = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("uleam-session")
+    }
+
+    setSession(null)
+    setSelectedFormato(null)
+    setActiveTab("login")
+    loginForm.reset(defaultLoginValues)
+    setNotice({
+      kind: "info",
+      title: "Sesión cerrada",
+      description: "Ahora puedes iniciar sesión con otra cuenta.",
+    })
+  }
 
   const submitChangePassword = async () => {
     if (!session?.accessToken) return
@@ -469,16 +487,7 @@ export default function HomePage() {
                     </Button>
                     <Button
                       variant="outline"
-                      onClick={() => {
-                        window.localStorage.removeItem("uleam-session")
-                        setSession(null)
-                        setSelectedFormato(null)
-                        setNotice({
-                          kind: "info",
-                          title: "Sesión cerrada",
-                          description: "Puedes volver a iniciar sesión cuando quieras.",
-                        })
-                      }}
+                      onClick={handleLogout}
                     >
                       Cerrar sesión
                     </Button>

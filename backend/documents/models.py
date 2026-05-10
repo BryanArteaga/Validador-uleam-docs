@@ -8,16 +8,14 @@ from django.contrib.auth.models import User
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
     
-    nombre = models.CharField(max_length=255, unique=True)  # Ej: "Calendario de Labores", "Horario del Docente"
+    nombre = models.CharField(max_length=255, unique=True)
     descripcion = models.TextField(blank=True)
     
-    # Elementos a validar (JSON)
     elementos_requeridos = models.JSONField(
         default=dict,
-        help_text="Keywords a buscar por elemento. Ej: {'fecha': ['fecha', 'date'], 'firma': ['firma', 'signed']}"
+        help_text="Keywords a buscar por elemento"
     )
     
-    # Configuración de validación
     permitir_sin_ocr = models.BooleanField(
         default=True,
         help_text="Permitir validación sin OCR (para documentos digitales puros)"
@@ -53,12 +51,12 @@ class Document(models.Model):
     usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='documentos')
     archivo = models.FileField(upload_to='documentos/%Y/%m/%d/')
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='pendiente')
-    plantilla_nombre = models.CharField(max_length=255)  # Nombre del formato referido
+    plantilla_nombre = models.CharField(max_length=255)
     plantilla_template = models.ForeignKey(FormatTemplate, on_delete=models.SET_NULL, null=True, blank=True)
-    tiempo_validacion = models.IntegerField(null=True, blank=True)  # en milisegundos
-    razon_rechazo = models.TextField(blank=True)  # Razón del rechazo
-    diferencias = models.JSONField(default=list, blank=True)  # Lista de diferencias encontradas
-    elemento_status = models.JSONField(default=dict, blank=True)  # Detalle de qué elementos se encontraron
+    tiempo_validacion = models.IntegerField(null=True, blank=True)
+    razon_rechazo = models.TextField(blank=True)
+    diferencias = models.JSONField(default=list, blank=True)
+    elemento_status = models.JSONField(default=dict, blank=True)
     
     fecha_carga = models.DateTimeField(auto_now_add=True)
     fecha_validacion = models.DateTimeField(null=True, blank=True)
@@ -70,3 +68,196 @@ class Document(models.Model):
     
     def __str__(self):
         return f"{self.usuario.username} - {self.archivo.name}"
+
+
+# ===== NUEVOS MODELOS PARA PPP =====
+
+class UserProfile(models.Model):
+    """Perfil de usuario estudiante con datos ULEAM"""
+    
+    CARRERA_CHOICES = [
+        ('TI', 'Ingeniería en Tecnología de la Información'),
+        ('AGRONE', 'Agronegocios'),
+        ('AGROPE', 'Ingeniería Agropecuaria'),
+    ]
+    
+    FACULTAD_CHOICES = [
+        ('FCVT', 'Facultad Ciencias Vida y Tecnologías'),
+    ]
+    
+    usuario = models.OneToOneField(User, on_delete=models.CASCADE, related_name='perfil_uleam')
+    nombre_completo = models.CharField(max_length=255)
+    cedula = models.CharField(max_length=20, unique=True)  # Ej: 1351156755
+    email_institucional = models.EmailField(unique=True)  # Ej: e1351156755@live.uleam.edu.ec
+    carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES, blank=True, default='')
+    facultad = models.CharField(max_length=20, choices=FACULTAD_CHOICES, default='FCVT')
+    
+    # Datos de contacto adicionales
+    celular = models.CharField(max_length=15, blank=True)
+    correo_personal = models.EmailField(blank=True)
+    must_change_password = models.BooleanField(default=True)
+    temp_password_expires_at = models.DateTimeField(null=True, blank=True)
+    password_changed_at = models.DateTimeField(null=True, blank=True)
+    
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        verbose_name = 'User Profile ULEAM'
+        verbose_name_plural = 'User Profiles ULEAM'
+        ordering = ['-fecha_creacion']
+    
+    def __str__(self):
+        return f"{self.nombre_completo} ({self.cedula})"
+
+
+class GeneratedDocument(models.Model):
+    """Documentos generados para firmar (Prácticas Preprofesionales)"""
+    
+    ESTADO_CHOICES = [
+        ('pendiente_firma', 'Pendiente Firma'),
+        ('en_revision', 'En Revisión'),
+        ('aprobado', 'Aprobado'),
+        ('rechazado_alteracion', 'Rechazado - Alteración'),
+        ('rechazado_calidad', 'Rechazado - Calidad'),
+    ]
+    
+    TIPO_PRACTICAS_CHOICES = [
+        ('PPP1', 'Prácticas Pre-profesionales 1'),
+        ('PPP2', 'Prácticas Pre-profesionales 2'),
+    ]
+    
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='documentos_generados')
+    codigo = models.CharField(max_length=50, unique=True)  # Ej: FCVT-TI-PPP-001
+    
+    # Datos pre-llenados
+    nombre_estudiante = models.CharField(max_length=255)
+    cedula_estudiante = models.CharField(max_length=20)
+    carrera = models.CharField(max_length=20)
+    facultad = models.CharField(max_length=20, default='FCVT')
+    
+    # Semestre y tipo de práctica
+    semestre = models.IntegerField(choices=[(i, str(i)) for i in range(1, 10)])
+    tipo_practicas = models.CharField(max_length=10, choices=TIPO_PRACTICAS_CHOICES)
+    
+    # Datos del documento
+    fecha = models.DateField()
+    periodo = models.CharField(max_length=10)  # Ej: 2026-1
+    empresa = models.CharField(max_length=255, blank=True)
+    supervisor = models.CharField(max_length=255, blank=True)
+    
+    # Contacto del estudiante
+    celular = models.CharField(max_length=15, blank=True)
+    correo_personal = models.EmailField(blank=True)
+    
+    # Archivos
+    pdf_original = models.FileField(upload_to='ppp/originales/%Y/%m/%d/')
+    pdf_escaneado = models.FileField(upload_to='ppp/escaneados/%Y/%m/%d/', null=True, blank=True)
+    
+    # Estado
+    estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default='pendiente_firma')
+    motivo_rechazo = models.TextField(blank=True)
+    
+    fecha_generacion = models.DateTimeField(auto_now_add=True)
+    fecha_escaneado = models.DateTimeField(null=True, blank=True)
+    fecha_revision = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        verbose_name = 'Generated Document PPP'
+        verbose_name_plural = 'Generated Documents PPP'
+        ordering = ['-fecha_generacion']
+    
+    def __str__(self):
+        return f"{self.codigo} - {self.nombre_estudiante}"
+
+
+class DocumentComparison(models.Model):
+    """Comparación entre PDF original y escaneado"""
+    
+    RESULTADO_CHOICES = [
+        ('sin_cambios', 'Sin Cambios'),
+        ('alteracion_detectada', 'Alteración Detectada'),
+        ('error_ocr', 'Error OCR'),
+    ]
+    
+    documento_generado = models.OneToOneField(GeneratedDocument, on_delete=models.CASCADE, related_name='comparacion')
+    
+    # OCR extraído
+    ocr_original = models.TextField()
+    ocr_escaneado = models.TextField()
+    
+    # Resultados
+    resultado = models.CharField(max_length=30, choices=RESULTADO_CHOICES)
+    similaridad_porcentaje = models.FloatField()  # 0-100
+    cambios_detectados = models.JSONField(default=dict)  # {campo: {original: ..., actual: ...}}
+    
+    fecha_comparacion = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        verbose_name = 'Document Comparison'
+        verbose_name_plural = 'Document Comparisons'
+    
+    def __str__(self):
+        return f"Comparación {self.documento_generado.codigo} - {self.resultado}"
+
+
+class FormatoDocumento(models.Model):
+    """
+    Template de formato que el QA Manager sube y gestiona.
+    Los estudiantes generan documentos usando estos formatos.
+    """
+    
+    ESTADO_CHOICES = [
+        ('pendiente_revision', 'Pendiente Revisión'),
+        ('aprobado', 'Aprobado'),
+        ('rechazado', 'Rechazado'),
+        ('archivado', 'Archivado'),
+    ]
+    
+    # Identificación
+    nombre = models.CharField(max_length=255)
+    codigo_formato = models.CharField(max_length=50, unique=True)  # Ej: PAP-01-F-006
+    descripcion = models.TextField(blank=True)
+    
+    # Archivo template
+    plantilla_pdf = models.FileField(upload_to='formatos/templates/%Y/%m/%d/')
+    
+    # Campos disponibles que puede llenar el usuario (JSON)
+    campos_disponibles = models.JSONField(
+        default=list,
+        help_text="Lista de campos que el usuario puede llenar: ['nombre_estudiante', 'cedula', ...]"
+    )
+    
+    # Datos de gestión
+    estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default='pendiente_revision')
+    subido_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='formatos_subidos')
+    aprobado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='formatos_aprobados')
+    razon_rechazo = models.TextField(blank=True)
+    
+    # Tipo de documento
+    tipo_documento = models.CharField(
+        max_length=30,
+        choices=[
+            ('solicitud_ppp', 'Solicitud PPP'),
+            ('solicitud_vinculacion', 'Solicitud Vinculación'),
+            ('certificado', 'Certificado'),
+            ('otro', 'Otro'),
+        ],
+        default='solicitud_ppp'
+    )
+    
+    # Timestamps
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        verbose_name = 'Formato Documento'
+        verbose_name_plural = 'Formatos Documentos'
+        ordering = ['-fecha_creacion']
+        indexes = [
+            models.Index(fields=['estado', 'tipo_documento']),
+        ]
+    
+    def __str__(self):
+        return f"{self.codigo_formato} - {self.nombre} ({self.get_estado_display()})"

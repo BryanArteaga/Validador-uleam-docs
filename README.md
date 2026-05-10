@@ -152,7 +152,7 @@ npm install tailwindcss
 $DownloadUrl = 'https://github.com/UB-Mannheim/tesseract/wiki'; $TessPath = 'C:\Program Files\Tesseract-OCR\tessdata'; if (!(Test-Path $TessPath)) { mkdir -p $TessPath }; $SpaFile = "$TessPath\spa.traineddata"; if (!(Test-Path $SpaFile)) { Write-Host "Descargando spa.traineddata..."; Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/spa.traineddata" -OutFile $SpaFile -UseBasicParsing; Write-Host "✓ Archivo descargado" } else { Write-Host "✓ spa.traineddata ya existe" }
 
 # 4. Crear archivo .env
-"NEXT_PUBLIC_API_URL=http://localhost:8000/api"
+"NEXT_PUBLIC_API_URL=http://localhost:8000/api" | Out-File -FilePath ".env.local" -Encoding utf8
 
 # 5. Iniciar servidor de desarrollo
 npm run dev

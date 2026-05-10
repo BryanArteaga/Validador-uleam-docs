@@ -103,6 +103,10 @@ python -m venv venv
 # 3. Instalar dependencias
 pip install -r requirements.txt
 
+# Poppler y Tesseract deben estar instalados previamente.
+# Sigue la sección "⚙️ Prerequisitos del Sistema" de este README
+# para instalar y configurar ambos en Windows antes de continuar.
+
 # 4. Crear archivo .env (IMPORTANTE)
 # Crear archivo: backend\.env
 ```

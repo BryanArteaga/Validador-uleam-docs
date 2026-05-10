@@ -103,23 +103,9 @@ python -m venv venv
 # 3. Instalar dependencias
 pip install -r requirements.txt
 
-# instalar poppler
-https://github.com/oschwartz10612/poppler-windows/releases/
-
-# descomprimir en carpeta raiz
-C:\poppler
-
-# añadir path a la ubicacion de poppler
-C:\poppler\Library\bin
-
-# instalar tessearct orc
-https://github.com/UB-Mannheim/tesseract/wiki
-
-# descargar e instalar en ruta por defecto C:\Program Files\Tesseract-OCR
-tesseract-ocr-w64-setup-5.5.0.20241111.exe (64 bit)
-
-# añadir al path
-C:\Program Files\Tesseract-OCR
+# Poppler y Tesseract deben estar instalados previamente.
+# Sigue la sección "⚙️ Prerequisitos del Sistema" de este README
+# para instalar y configurar ambos en Windows antes de continuar.
 
 # 4. Crear archivo .env (IMPORTANTE)
 # Crear archivo: backend\.env

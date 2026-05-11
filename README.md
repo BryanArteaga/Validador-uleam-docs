@@ -114,7 +114,6 @@ pip install -r requirements.txt
 **Contenido de `backend\.env`:**
 ```env
 # para PostgreSQL Neon:
-# DATABASE_URL='postgresql://neondb_owner:npg_g3Ky9SkxvUam@ep-lively-cloud-anm601ij-pooler.c-6.us-east-1.aws.neon.tech/validator_docs?sslmode=require&channel_binding=require'
 
 # Seguridad
 DEBUG=True

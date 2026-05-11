@@ -9,6 +9,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
+import logging
+
+logger = logging.getLogger(__name__)
 
 from .auth_serializers import ChangePasswordSerializer, LoginSerializer, RegistrationSerializer
 
@@ -25,7 +28,10 @@ class RegisterView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        logger.info(f"Datos de registro recibidos: {request.data}")
         serializer = RegistrationSerializer(data=request.data)
+        if not serializer.is_valid():
+            logger.error(f"Errores de validación: {serializer.errors}")
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
 

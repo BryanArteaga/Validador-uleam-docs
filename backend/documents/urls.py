@@ -11,7 +11,7 @@ router.register(r'documents', DocumentViewSet, basename='document')
 urlpatterns = [
     path('auth/', include('documents.auth_urls')),
     path('formats/generate-pdf/', GenerateFormatPdfView.as_view(), name='generate-format-pdf'),
-    path('formats/upload-scanned/', UploadScannedPppPdfView.as_view(), name='upload-scanned-ppp'),
-    path('formats/review-queue/', PppReviewQueueView.as_view(), name='ppp-review-queue'),
+    path('templates/<str:template_name>/', TemplateRenderView.as_view(), name='render-template'),
+    path('templates/', TemplateRenderView.as_view(), name='render-template-default'),
     path('', include(router.urls)),
 ]

@@ -6,6 +6,7 @@ Usa WeasyPrint + HTML templates para mejor control visual
 """
 from io import BytesIO
 from datetime import datetime
+from django.utils import timezone
 from django.template.loader import render_to_string
 from weasyprint import HTML
 import os
@@ -40,8 +41,8 @@ class GeneradorSolicitudPracticas:
     }
     
     TIPO_PRACTICAS = {
-        'PPP1': 'PRÁCTICAS PRE-PROFESIONALES 1',
-        'PPP2': 'PRÁCTICAS PRE-PROFESIONALES 2',
+        'PPP1': 'PASANTÍAS 1',
+        'PPP2': 'PASANTÍAS 2',
     }
     
     SEMESTRE_TEXTO = {
@@ -56,49 +57,92 @@ class GeneradorSolicitudPracticas:
         9: 'NOVENO'
     }
     
+    # Mapeo de formato a código de documento
+    FORMATO_CODIGOS = {
+        'practicas': 'PPP',      # Prácticas Preprofesionales
+        'vinculacion': 'VCS',    # Vinculación con la Sociedad
+        'investigacion': 'INV',  # Investigación
+        'rubrica': 'RUB'         # Rúbrica del Sílabo
+    }
+    
     @staticmethod
-    def generar_codigo_documento(carrera: str, numero_secuencial: int) -> str:
+    def generar_codigo_documento(carrera: str, numero_secuencial: int, formato: str = 'practicas') -> str:
         """
         Genera código único del documento.
         
-        Formato: FCTV-[CARRERA_CODIGO]-PPP-[SECUENCIAL]
-        Ejemplo: FCTV-SOFT-PPP-001
+        Formato: FCTV-[CARRERA_CODIGO]-[FORMATO_CODIGO]-[SECUENCIAL]
+        Ejemplos:
+            - FCTV-SOFT-PPP-001 (prácticas)
+            - FCTV-SOFT-VCS-001 (vinculación)
+            - FCTV-SOFT-INV-001 (investigación)
+            - FCTV-SOFT-RUB-001 (rúbrica)
         
         Args:
             carrera: Código de carrera (TI, SOFT, AGRONE, AGROPE)
             numero_secuencial: Número secuencial (1, 2, 3...)
+            formato: Tipo de formato (practicas, vinculacion, investigacion, rubrica)
         
         Returns:
             str: Código del documento
         """
         carrera_codigo = GeneradorSolicitudPracticas.CARRERA_CODIGOS.get(carrera, 'XX')
+        formato_codigo = GeneradorSolicitudPracticas.FORMATO_CODIGOS.get(formato, 'PPP')
         secuencial_str = str(numero_secuencial).zfill(3)  # 001, 002, etc.
-        return f"{GeneradorSolicitudPracticas.FACULTAD_CODIGO}-{carrera_codigo}-PPP-{secuencial_str}"
+        return f"{GeneradorSolicitudPracticas.FACULTAD_CODIGO}-{carrera_codigo}-{formato_codigo}-{secuencial_str}"
     
-    def generar(self, datos: dict) -> bytes:
+    def _obtener_numero_secuencial(self, carrera: str, formato: str) -> int:
         """
-        Genera el PDF de solicitud de prácticas usando WeasyPrint.
+        Obtiene el próximo número secuencial para un documento de una carrera y formato específicos.
         
         Args:
-            datos: Diccionario con:
-                - nombre_estudiante: str (AUTO-RELLENO)
-                - cedula_estudiante: str (AUTO-RELLENO)
-                - carrera: str (USUARIO SELECCIONA)
-                - semestre: int 1-9 (USUARIO SELECCIONA)
-                - tipo_practicas: str PPP1|PPP2 (USUARIO SELECCIONA)
-                - periodo: str ej: 2026-1 (USUARIO INGRESA OPCIONAL)
-                - fecha: date o str (AUTO: fecha actual)
-                - empresa: str (USUARIO INGRESA OPCIONAL)
-                - supervisor: str (USUARIO INGRESA OPCIONAL)
-                - celular: str (USUARIO INGRESA OPCIONAL)
-                - correo_personal: str (USUARIO INGRESA OPCIONAL)
-                - codigo: str (AUTO: FCTV-SOFT-PPP-001)
+            carrera: Código de carrera (TI, SOFT, AGRONE, AGROPE)
+            formato: Tipo de formato (practicas, vinculacion, investigacion, rubrica)
+        
+        Returns:
+            int: Número secuencial (1, 2, 3, 5...)
+        """
+        from .generators import GeneradorSolicitudPracticas
+        
+        # Mapear formato a código
+        formato_codigo = GeneradorSolicitudPracticas.FORMATO_CODIGOS.get(formato, 'PPP')
+        carrera_codigo = GeneradorSolicitudPracticas.CARRERA_CODIGOS.get(carrera, 'XX')
+        facultad_codigo = GeneradorSolicitudPracticas.FACULTAD_CODIGO
+        
+        # Buscar el último documento con este patrón: FCTV-CARRERA-FORMATO-???
+        patron = f"{facultad_codigo}-{carrera_codigo}-{formato_codigo}-"
+        
+        ultimo = GeneratedDocument.objects.filter(
+            codigo__startswith=patron
+        ).order_by('-codigo').first()
+        
+        if not ultimo:
+            return 1
+        
+        # Extraer número del código (FCTV-SOFT-PPP-005 → 5)
+        try:
+            numero = int(ultimo.codigo.split('-')[-1])
+            return numero + 1
+        except (ValueError, IndexError):
+            return 1
+
+    def generar(self, datos: dict) -> bytes:
+        """
+        Genera el PDF de solicitud usando WeasyPrint.
+        
+        Args:
+            datos: Diccionario con información del estudiante
         
         Returns:
             bytes: Contenido del PDF
         """
+        from django.conf import settings
+        from django.template import Template, Context
+        from datetime import datetime
         
-        # Procesar fecha
+        # Fecha actual para generación (con zona horaria de Ecuador)
+        fecha_generacion_obj = timezone.now()
+        
+        # Procesar fecha del documento
         fecha = datos.get('fecha')
         if isinstance(fecha, str):
             try:
@@ -113,13 +157,17 @@ class GeneradorSolicitudPracticas:
         cedula = datos.get('cedula_estudiante', '')
         semestre = int(datos.get('semestre', 1))
         carrera = datos.get('carrera', 'TI')
+        formato = datos.get('formato', 'practicas')
         tipo_practicas = datos.get('tipo_practicas', 'PPP1')
         periodo = datos.get('periodo', '2026-1')
         empresa = datos.get('empresa', '')
         supervisor = datos.get('supervisor', '')
         celular = datos.get('celular', '')
         correo_personal = datos.get('correo_personal', '')
-        codigo = datos.get('codigo', '')
+        numero_secuencial = datos.get('numero_secuencial', 1)
+        
+        # Generar código de documento dinámicamente según formato
+        codigo_documento = self.generar_codigo_documento(carrera, numero_secuencial, formato)
         
         # Generar email institucional
         email_institucional = f"e{cedula}@live.uleam.edu.ec"
@@ -129,23 +177,29 @@ class GeneradorSolicitudPracticas:
         carrera_nombre = self.CARRERA_NOMBRES.get(carrera, 'INGENIERÍA')
         tipo_practicas_nombre = self.TIPO_PRACTICAS.get(tipo_practicas, 'PRÁCTICAS PRE-PROFESIONALES')
         
-        # Formato de fecha: "Manta, 17 de abril de 2026"
+        # ===== NUEVA SECCIÓN: FORMATO DE FECHAS ECUADOR =====
         meses = {
             1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
             5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
             9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
         }
+        
+        # Formato de fecha del documento: "Manta, 17 de abril de 2026"
         fecha_texto = f"Manta, {fecha_obj.day} de {meses[fecha_obj.month]} de {fecha_obj.year}"
         
+        # Formato de fecha de generación: "Manta, 10 de mayo de 2026"
+        # (SIN la hora, solo la fecha como en Ecuador)
+        fecha_generacion = f"Manta, {fecha_generacion_obj.day} de {meses[fecha_generacion_obj.month]} de {fecha_generacion_obj.year}"
+        # ===== FIN NUEVA SECCIÓN =====
+        
         # Obtener ruta del logo
-        import os
-        from django.conf import settings
         logo_path = os.path.join(settings.BASE_DIR, 'static', 'logos', 'uleam-logo.png')
         logo_url = f'file://{logo_path}' if os.path.exists(logo_path) else None
         
         # Contexto para template
-        context = {
-            'codigo': codigo,
+        context_dict = {
+            'codigo_documento': codigo_documento,
+            'fecha_generacion': fecha_generacion,
             'nombre_estudiante': nombre,
             'cedula_estudiante': cedula,
             'email_institucional': email_institucional,
@@ -163,8 +217,87 @@ class GeneradorSolicitudPracticas:
             'logo_url': logo_url,
         }
         
-        # Renderizar HTML desde template
-        html_content = render_to_string('ppp_solicitud.html', context)
+        # LEER DIRECTAMENTE EL ARCHIVO ONLYOFFICE
+        onlyoffice_html_path = os.path.join(
+            settings.BASE_DIR, 
+            'documents', 
+            'templates',
+            'PAP-01-F-006-Solicitud-de-practicas-preprofesionales (1).html'
+        )
+        
+        if not os.path.exists(onlyoffice_html_path):
+            raise FileNotFoundError(f"Archivo OnlyOffice no encontrado: {onlyoffice_html_path}")
+        
+        # Leer contenido del archivo OnlyOffice
+        with open(onlyoffice_html_path, 'r', encoding='utf-8') as f:
+            html_template_content = f.read()
+        
+        # Renderizar con Jinja2 usando Django's Template
+        template = Template(html_template_content)
+        html_content = template.render(Context(context_dict))
+        
+        # ===== NUEVA SECCIÓN: FOOTER MEJORADO =====
+        # Agregar CSS para footer fijo
+        footer_css = """
+    <style>
+        @page {
+            margin-bottom: 80px;
+        }
+        
+        #footer-fixed {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            width: 100%;
+            padding: 15px 20px;
+            border-top: 1px solid #999;
+            font-size: 8pt;
+            text-align: center;
+            color: #666;
+            background: white;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+        
+        #footer-fixed p {
+            margin: 0;
+            padding: 0;
+            line-height: 1.2;
+        }
+    </style>
+    """
+        
+        # Insertar CSS antes de </head>
+        if '</head>' in html_content:
+            html_content = html_content.replace('</head>', footer_css + '</head>')
+        
+        # Footer HTML con fecha y código
+        footer_html = f"""
+    <div id="footer-fixed">
+        <p>Formato generado: {fecha_generacion} | Código: {codigo_documento}</p>
+    </div>
+    """
+        
+        # Insertar footer después de <body>
+        if '<body>' in html_content:
+            html_content = html_content.replace('<body>', '<body>' + footer_html)
+        else:
+            html_content += footer_html
+        
+        # Agregar margen inferior al body para hacer espacio al footer
+        body_margin_css = """
+    <style>
+        body {
+            margin-bottom: 100px !important;
+            padding-bottom: 50px !important;
+        }
+    </style>
+    """
+        
+        if '</head>' in html_content:
+            html_content = html_content.replace('</head>', body_margin_css + '</head>')
+        # ===== FIN NUEVA SECCIÓN =====
         
         # Convertir a PDF con WeasyPrint
         buffer = BytesIO()

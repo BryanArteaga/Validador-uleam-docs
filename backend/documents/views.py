@@ -13,7 +13,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .auth_utils import obtener_periodo_actual
+from .auth_utils import obtener_periodo_actual, extraer_cedula_de_email
 from .models import Document, GeneratedDocument
 from .serializers import DocumentSerializer, FormatGenerationSerializer
 from .validators import DocumentValidator
@@ -209,6 +209,31 @@ class DocumentViewSet(viewsets.ModelViewSet):
 class GenerateFormatPdfView(APIView):
     permission_classes = [IsAuthenticated]
 
+    def _obtener_numero_secuencial(self, carrera: str, formato: str) -> int:
+        """
+        Obtiene el próximo número secuencial para un documento de una carrera y formato específicos.
+        """
+        from .generators import GeneradorSolicitudPracticas
+        
+        formato_codigo = GeneradorSolicitudPracticas.FORMATO_CODIGOS.get(formato, 'PPP')
+        carrera_codigo = GeneradorSolicitudPracticas.CARRERA_CODIGOS.get(carrera, 'XX')
+        facultad_codigo = GeneradorSolicitudPracticas.FACULTAD_CODIGO
+        
+        patron = f"{facultad_codigo}-{carrera_codigo}-{formato_codigo}-"
+        
+        ultimo = GeneratedDocument.objects.filter(
+            codigo__startswith=patron
+        ).order_by('-codigo').first()
+        
+        if not ultimo:
+            return 1
+        
+        try:
+            numero = int(ultimo.codigo.split('-')[-1])
+            return numero + 1
+        except (ValueError, IndexError):
+            return 1
+
     def post(self, request):
         serializer = FormatGenerationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -221,7 +246,10 @@ class GenerateFormatPdfView(APIView):
 
         formato = data.get('formato', 'practicas')
         nombre_completo = perfil.nombre_completo or f"{user.first_name} {user.last_name}".strip()
-        cedula = perfil.cedula
+        email_institucional = getattr(perfil, 'email_institucional', '') or getattr(user, 'email', '')
+        cedula = perfil.cedula or extraer_cedula_de_email(email_institucional)
+        if not cedula:
+            return Response({'detail': 'No se pudo obtener la cédula del perfil o del correo institucional.'}, status=status.HTTP_400_BAD_REQUEST)
         fecha_actual = date.today()
 
         try:
@@ -232,7 +260,6 @@ class GenerateFormatPdfView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        # Solo soportamos formato de prácticas por ahora
         if formato != 'practicas':
             return Response(
                 {'detail': f'Formato "{formato}" no soportado aún.'},
@@ -242,15 +269,14 @@ class GenerateFormatPdfView(APIView):
         carrera = data['carrera']
         semestre = data['semestre']
         tipo_practicas = data.get('tipo_practicas', 'PPP1')
+        formato = data.get('formato', 'practicas')
 
-        # Calcular número incremental: contar documentos previos del usuario + 1
-        documentos_previos = GeneratedDocument.objects.filter(usuario=user).count()
-        numero_secuencial = documentos_previos + 1
+        # ===== OBTENER NÚMERO SECUENCIAL AUTOMÁTICAMENTE =====
+        numero_secuencial = self._obtener_numero_secuencial(carrera, formato)
+        # ===== FIN =====
 
-        # Generar código: FCTV-SOFT-PPP-001
-        codigo = GeneradorSolicitudPracticas.generar_codigo_documento(carrera, numero_secuencial)
+        codigo = GeneradorSolicitudPracticas.generar_codigo_documento(carrera, numero_secuencial, formato)
 
-        # Preparar datos para generador
         datos_pdf = {
             'nombre_estudiante': nombre_completo,
             'cedula_estudiante': cedula,
@@ -263,10 +289,9 @@ class GenerateFormatPdfView(APIView):
             'supervisor': data.get('supervisor', ''),
             'celular': data.get('celular', ''),
             'correo_personal': data.get('correo_personal', ''),
-            'codigo': codigo,
+            'numero_secuencial': numero_secuencial,  # ===== PASAR AQUÍ =====
         }
 
-        # Generar PDF
         try:
             pdf_bytes = GeneradorSolicitudPracticas().generar(datos_pdf)
         except Exception as e:
@@ -275,7 +300,6 @@ class GenerateFormatPdfView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
-        # Guardar en base de datos
         try:
             documento = GeneratedDocument.objects.create(
                 usuario=user,
@@ -294,7 +318,6 @@ class GenerateFormatPdfView(APIView):
                 correo_personal=data.get('correo_personal', ''),
             )
             
-            # Guardar archivo PDF
             from django.core.files.base import ContentFile
             documento.pdf_original.save(
                 f"{codigo}.pdf",
@@ -302,12 +325,10 @@ class GenerateFormatPdfView(APIView):
                 save=True
             )
         except Exception as e:
-            # Si falla guardar en BD, aún retornamos el PDF pero hacemos log
             import logging
             logger = logging.getLogger(__name__)
             logger.error(f"Error guardando documento generado: {str(e)}")
 
-        # Retornar PDF
         filename = f"{codigo}.pdf"
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'

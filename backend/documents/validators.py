@@ -4,7 +4,7 @@ Document validators for ULEAM document validation
 import re
 import os
 from typing import Dict, List, Tuple, Optional
-from PIL import Image
+from PIL import Image, ImageStat
 import io
 
 # Try to import pytesseract for OCR
@@ -326,21 +326,17 @@ class DocumentValidator:
                 return
             
             # Check image brightness/contrast (basic content validation)
-            try:
-                import numpy as np
-                img_array = np.array(image.convert('L'))
-                brightness = np.mean(img_array)
-                
-                # If brightness is very high (close to 255) or very low, likely blank or corrupted
-                if brightness > 240 or brightness < 20:
-                    element_status['contenido'] = False
-                elif brightness > 200:
-                    # Possibly low content
-                    element_status['contenido'] = False
-                else:
-                    element_status['contenido'] = True
-            except ImportError:
-                # If numpy not available, assume content is present if dimensions are good
+            grayscale = image.convert('L')
+            stats = ImageStat.Stat(grayscale)
+            brightness = stats.mean[0]
+
+            # If brightness is very high (close to 255) or very low, likely blank or corrupted
+            if brightness > 240 or brightness < 20:
+                element_status['contenido'] = False
+            elif brightness > 200:
+                # Possibly low content
+                element_status['contenido'] = False
+            else:
                 element_status['contenido'] = True
                 
         except Exception as e:
@@ -354,21 +350,17 @@ class DocumentValidator:
         Retorna True si parece ser un documento real con contenido
         """
         try:
-            import numpy as np
             width, height = image.size
             
             # Documento muy pequeño = sospechoso
             if width < 300 or height < 300:
                 return False
             
-            # Convertir a escala de grises
-            img_array = np.array(image.convert('L'))
-            
-            # Calcular brillo promedio
-            brightness = np.mean(img_array)
-            
-            # Calcular contraste (desviación estándar)
-            contrast = np.std(img_array)
+            # Convertir a escala de grises y calcular estadísticas
+            grayscale = image.convert('L')
+            stats = ImageStat.Stat(grayscale)
+            brightness = stats.mean[0]
+            contrast = stats.stddev[0]
             
             # Si es muy brillante (casi blanco) → documento vacío/blanco
             if brightness > 240:
@@ -390,7 +382,7 @@ class DocumentValidator:
             return True
             
         except ImportError:
-            # Si numpy no disponible, asumir que tiene contenido
+            # Si falla el análisis de estadísticas, asumir que tiene contenido si las dimensiones son válidas
             return True
         except Exception as e:
             print(f"Error validando estructura: {e}")
@@ -461,3 +453,161 @@ class DocumentValidator:
         except Exception as e:
             print(f"Error detectando tipo de documento: {e}")
             return "desconocido"
+
+    @staticmethod
+    def validate_ppp_scanned_document(file_path: str, expected_data: Dict[str, str]) -> Tuple[bool, str, Dict[str, str]]:
+        """
+        Valida un PDF escaneado de PPP contra los datos esperados del documento generado.
+
+        Returns:
+            (is_valid, reason, details)
+        """
+        details: Dict[str, str] = {}
+
+        if not PDF2IMAGE_AVAILABLE:
+            return False, 'No se pudo validar el PDF escaneado en este entorno.', details
+
+        try:
+            with open(file_path, 'rb') as pdf_file:
+                pdf_bytes = pdf_file.read()
+
+            if len(pdf_bytes) < 5000:
+                return False, 'El archivo PDF es muy pequeño o está corrupto.', details
+
+            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1, dpi=300)
+            if not images:
+                return False, 'No se pudo procesar la primera página del PDF.', details
+
+            image = images[0].convert('RGB')
+            ocr_text = DocumentValidator._extract_text_from_image(image)
+            normalized_text = DocumentValidator._normalize_text(ocr_text)
+
+            # Heurística de calidad / resolución mínima
+            if PYTESSERACT_AVAILABLE:
+                try:
+                    data = pytesseract.image_to_data(image, lang='spa', output_type=pytesseract.Output.DICT)
+                    confidences = []
+                    for value in data.get('conf', []):
+                        try:
+                            confidence = float(value)
+                        except (TypeError, ValueError):
+                            continue
+                        if confidence >= 0:
+                            confidences.append(confidence)
+                    average_confidence = sum(confidences) / len(confidences) if confidences else 0.0
+                    details['ocr_confidence'] = f'{average_confidence:.2f}'
+                    if average_confidence < 55:
+                        return False, 'El escaneo no cumple con la calidad mínima aproximada de 300 ppp.', details
+                except Exception:
+                    pass
+
+            # Validar campos obligatorios contra el texto OCR
+            mismatches = []
+            fields_to_check = {
+                'codigo_documento': expected_data.get('codigo_documento', ''),
+                'fecha_texto': expected_data.get('fecha_texto', ''),
+                'nombre_estudiante': expected_data.get('nombre_estudiante', ''),
+                'cedula_estudiante': expected_data.get('cedula_estudiante', ''),
+                'carrera_nombre': expected_data.get('carrera_nombre', ''),
+                'semestre_texto': expected_data.get('semestre_texto', ''),
+                'tipo_practicas_nombre': expected_data.get('tipo_practicas_nombre', ''),
+                'periodo': expected_data.get('periodo', ''),
+                'email_institucional': expected_data.get('email_institucional', ''),
+                'correo_personal': expected_data.get('correo_personal', ''),
+                'celular': expected_data.get('celular', ''),
+            }
+
+            for field, expected_value in fields_to_check.items():
+                expected_text = str(expected_value or '')
+                expected_normalized = DocumentValidator._normalize_text(expected_text)
+                if not expected_normalized:
+                    continue
+
+                if field in {'celular'}:
+                    expected_digits = re.sub(r'\D', '', expected_text)
+                    detected_digits = re.sub(r'\D', '', ocr_text)
+                    if expected_digits and expected_digits not in detected_digits:
+                        mismatches.append(field)
+                    continue
+
+                if field in {'email_institucional', 'correo_personal'}:
+                    compact_expected = expected_normalized.replace(' ', '')
+                    compact_text = normalized_text.replace(' ', '')
+                    email_match = compact_expected in compact_text
+
+                    if not email_match:
+                        # OCR suele perder el punto o separar el correo en bloques;
+                        # validar por partes reduce falsos rechazos sin relajar la firma.
+                        email_parts = [part for part in re.split(r'[@._\-\s]+', expected_normalized) if part]
+                        email_match = all(part in normalized_text for part in email_parts)
+
+                    if not email_match:
+                        mismatches.append(field)
+                    continue
+
+                if expected_normalized not in normalized_text:
+                    mismatches.append(field)
+
+            if mismatches:
+                details['mismatches'] = ','.join(mismatches)
+                return False, f"Manipulación detectada en: {', '.join(mismatches)}.", details
+
+            # Validar firma: analizar solo la franja donde va la rúbrica manuscrita
+            # y excluir el bloque de nombre/contacto para que no cuente como firma.
+            grayscale = image.convert('L')
+            width, height = grayscale.size
+            y1 = int(height * 0.47)
+            y2 = int(height * 0.60)
+            x1 = int(width * 0.22)
+            x2 = int(width * 0.70)
+            signature_zone = grayscale.crop((x1, y1, x2, y2))
+
+            if signature_zone.size[0] == 0 or signature_zone.size[1] == 0:
+                return False, 'No se pudo analizar la zona de firma.', details
+
+            # Ignorar el borde inferior donde normalmente aparece la línea de guiones.
+            analyze_height = max(1, int(signature_zone.size[1] * 0.82))
+            analyzed_zone = signature_zone.crop((0, 0, signature_zone.size[0], analyze_height))
+
+            stats = ImageStat.Stat(analyzed_zone)
+            average_brightness = stats.mean[0]
+            ink_ratio = max(0.0, min(1.0, (255.0 - average_brightness) / 255.0))
+            dark_threshold = 185
+            row_width = analyzed_zone.size[0]
+            occupied_rows = 0
+            pixels = list(analyzed_zone.getdata())
+            for row_index in range(analyzed_zone.size[1]):
+                start = row_index * row_width
+                end = start + row_width
+                row_dark_pixels = sum(1 for pixel in pixels[start:end] if pixel < dark_threshold)
+                if row_dark_pixels >= max(3, int(row_width * 0.03)):
+                    occupied_rows += 1
+
+            details['signature_ink_ratio'] = f'{ink_ratio:.4f}'
+            details['signature_rows'] = str(occupied_rows)
+            if ink_ratio < 0.012 or occupied_rows < 4:
+                return False, 'El documento no tiene firma visible.', details
+
+            return True, 'Documento en revisión', details
+
+        except Exception as e:
+            return False, f'Error al validar el PDF escaneado: {str(e)}', details
+
+    @staticmethod
+    def _normalize_text(value: str) -> str:
+        """Normaliza texto para comparaciones OCR."""
+        normalized = (value or '').lower()
+        replacements = {
+            'á': 'a',
+            'é': 'e',
+            'í': 'i',
+            'ó': 'o',
+            'ú': 'u',
+            'ñ': 'n',
+            'ü': 'u',
+        }
+        for source, target in replacements.items():
+            normalized = normalized.replace(source, target)
+        normalized = re.sub(r'[^a-z0-9@._\-\s]', ' ', normalized)
+        normalized = re.sub(r'\s+', ' ', normalized).strip()
+        return normalized

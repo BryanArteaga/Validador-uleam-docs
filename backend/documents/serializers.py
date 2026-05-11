@@ -2,7 +2,7 @@
 Serializers for documents app
 """
 from rest_framework import serializers
-from .models import Document, FormatTemplate
+from .models import Document, FormatTemplate, GeneratedDocument
 
 
 class FormatGenerationSerializer(serializers.Serializer):
@@ -46,6 +46,11 @@ class FormatTemplateSerializer(serializers.ModelSerializer):
         fields = ['id', 'nombre', 'descripcion', 'tipo_documento', 'permitir_sin_ocr']
 
 
+class PPPScannedUploadSerializer(serializers.Serializer):
+    codigo_documento = serializers.CharField(max_length=50)
+    pdf_escaneado = serializers.FileField()
+
+
 class DocumentSerializer(serializers.ModelSerializer):
     usuario_nombre = serializers.CharField(source='usuario.username', read_only=True)
     plantilla_nombre = serializers.CharField(write_only=True, required=False)
@@ -87,3 +92,63 @@ class DocumentSerializer(serializers.ModelSerializer):
                 validated_data['plantilla_nombre'] = plantilla_nombre
         
         return super().create(validated_data)
+
+
+class PppReviewDocumentSerializer(serializers.ModelSerializer):
+    usuario_nombre = serializers.CharField(source='usuario.get_full_name', read_only=True)
+    usuario_email = serializers.CharField(source='usuario.email', read_only=True)
+    email_institucional = serializers.SerializerMethodField()
+    pdf_original_url = serializers.SerializerMethodField()
+    pdf_escaneado_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GeneratedDocument
+        fields = [
+            'id',
+            'codigo',
+            'usuario_nombre',
+            'usuario_email',
+            'email_institucional',
+            'nombre_estudiante',
+            'cedula_estudiante',
+            'carrera',
+            'semestre',
+            'tipo_practicas',
+            'periodo',
+            'empresa',
+            'supervisor',
+            'celular',
+            'correo_personal',
+            'estado',
+            'motivo_rechazo',
+            'fecha_generacion',
+            'fecha_escaneado',
+            'fecha_revision',
+            'pdf_original_url',
+            'pdf_escaneado_url',
+        ]
+
+    def get_email_institucional(self, obj):
+        perfil = getattr(obj.usuario, 'perfil_uleam', None)
+        return getattr(perfil, 'email_institucional', '') or obj.usuario.email
+
+    def get_pdf_original_url(self, obj):
+        if obj.pdf_original:
+            return obj.pdf_original.url
+        return None
+
+    def get_pdf_escaneado_url(self, obj):
+        if obj.pdf_escaneado:
+            return obj.pdf_escaneado.url
+        return None
+
+
+class PppReviewDecisionSerializer(serializers.Serializer):
+    codigo_documento = serializers.CharField(max_length=50)
+    accion = serializers.ChoiceField(choices=[('aprobar', 'Aprobar'), ('rechazar', 'Rechazar')])
+    motivo_rechazo = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if attrs.get('accion') == 'rechazar' and not attrs.get('motivo_rechazo', '').strip():
+            raise serializers.ValidationError({'motivo_rechazo': 'El motivo de rechazo es obligatorio.'})
+        return attrs

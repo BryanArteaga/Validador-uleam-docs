@@ -34,6 +34,15 @@ def validar_email_institucional(email: str) -> bool:
     return bool(re.fullmatch(r'e\d+@live\.uleam\.edu\.ec', email_normalizado))
 
 
+def validar_correo_acceso(email: str) -> bool:
+    """Valida correos de acceso para estudiantes y encargados de revisión."""
+    email_normalizado = (email or '').strip().lower()
+    return bool(
+        re.fullmatch(r'e\d+@live\.uleam\.edu\.ec', email_normalizado)
+        or re.fullmatch(r'[a-záéíóúüñ.\-]+@[a-z0-9.-]+\.uleam\.edu\.ec', email_normalizado)
+    )
+
+
 def validar_nombre_apellido(valor: str) -> bool:
     """Valida que el nombre o apellido no contenga números."""
     texto = (valor or '').strip()

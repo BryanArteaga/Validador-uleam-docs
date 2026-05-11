@@ -6,6 +6,7 @@ from io import BytesIO
 import os
 
 from django.http import HttpResponse
+from django.core.mail import send_mail
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -15,7 +16,13 @@ from rest_framework.views import APIView
 
 from .auth_utils import obtener_periodo_actual, extraer_cedula_de_email
 from .models import Document, GeneratedDocument
-from .serializers import DocumentSerializer, FormatGenerationSerializer
+from .serializers import (
+    DocumentSerializer,
+    FormatGenerationSerializer,
+    PPPScannedUploadSerializer,
+    PppReviewDecisionSerializer,
+    PppReviewDocumentSerializer,
+)
 from .validators import DocumentValidator
 
 
@@ -332,4 +339,207 @@ class GenerateFormatPdfView(APIView):
         filename = f"{codigo}.pdf"
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['X-Documento-Codigo'] = codigo
         return response
+
+
+class UploadScannedPppPdfView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = PPPScannedUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        codigo_documento = serializer.validated_data['codigo_documento']
+        pdf_escaneado = serializer.validated_data['pdf_escaneado']
+
+        try:
+            documento = GeneratedDocument.objects.get(codigo=codigo_documento, usuario=request.user)
+        except GeneratedDocument.DoesNotExist:
+            return Response({'detail': 'No se encontró el documento generado para este código.'}, status=status.HTTP_404_NOT_FOUND)
+
+        from django.core.files.base import ContentFile
+        from tempfile import NamedTemporaryFile
+        import os
+
+        pdf_bytes = pdf_escaneado.read()
+        with NamedTemporaryFile(suffix='.pdf', delete=False) as temp_file:
+            temp_file.write(pdf_bytes)
+            temp_path = temp_file.name
+
+        try:
+            from .generators import GeneradorSolicitudPracticas
+
+            meses = {
+                1: 'enero', 2: 'febrero', 3: 'marzo', 4: 'abril',
+                5: 'mayo', 6: 'junio', 7: 'julio', 8: 'agosto',
+                9: 'septiembre', 10: 'octubre', 11: 'noviembre', 12: 'diciembre'
+            }
+            fecha_texto = f"Manta, {documento.fecha.day} de {meses[documento.fecha.month]} de {documento.fecha.year}"
+            semestre_texto = GeneradorSolicitudPracticas.SEMESTRE_TEXTO.get(documento.semestre, 'OCTAVO')
+            carrera_nombre = GeneradorSolicitudPracticas.CARRERA_NOMBRES.get(documento.carrera, 'INGENIERÍA')
+            tipo_practicas_nombre = GeneradorSolicitudPracticas.TIPO_PRACTICAS.get(documento.tipo_practicas, 'PRÁCTICAS PRE-PROFESIONALES')
+            email_institucional = f"e{documento.cedula_estudiante}@live.uleam.edu.ec"
+
+            expected_data = {
+                'codigo_documento': documento.codigo,
+                'fecha_texto': fecha_texto,
+                'nombre_estudiante': documento.nombre_estudiante,
+                'cedula_estudiante': documento.cedula_estudiante,
+                'carrera_nombre': carrera_nombre,
+                'semestre_texto': semestre_texto,
+                'tipo_practicas_nombre': tipo_practicas_nombre,
+                'periodo': documento.periodo,
+                'email_institucional': email_institucional,
+                'correo_personal': documento.correo_personal,
+                'celular': documento.celular,
+            }
+
+            is_valid, reason, details = DocumentValidator.validate_ppp_scanned_document(temp_path, expected_data)
+        finally:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+        documento.pdf_escaneado.save(pdf_escaneado.name, ContentFile(pdf_bytes), save=False)
+        documento.fecha_escaneado = timezone.now()
+        documento.fecha_revision = timezone.now()
+
+        if is_valid:
+            documento.estado = 'en_revision'
+            documento.motivo_rechazo = ''
+            documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
+
+            return Response({
+                'message': 'PDF recibido correctamente. Queda en revisión.',
+                'codigo_documento': documento.codigo,
+                'estado': documento.estado,
+                'reason': reason,
+            }, status=status.HTTP_200_OK)
+
+        if 'Manipulación detectada' in reason:
+            documento.estado = 'rechazado_alteracion'
+        else:
+            documento.estado = 'rechazado_calidad'
+        documento.motivo_rechazo = reason
+        documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
+
+        return Response({
+            'message': reason,
+            'codigo_documento': documento.codigo,
+            'estado': documento.estado,
+            'reason': reason,
+            'details': details,
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PppReviewQueueView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _assert_reviewer(self, request):
+        if not request.user.is_staff and not request.user.is_superuser:
+            return Response({'detail': 'No tiene permisos para revisar documentos.'}, status=status.HTTP_403_FORBIDDEN)
+        return None
+
+    def _build_email_target(self, documento):
+        perfil = getattr(documento.usuario, 'perfil_uleam', None)
+        return getattr(perfil, 'email_institucional', '') or documento.usuario.email
+
+    def _send_review_email(self, documento, action, reason=''):
+        recipient = self._build_email_target(documento)
+        if not recipient:
+            return False
+
+        if action == 'aprobar':
+            subject = f'Formato PPP aprobado - {documento.codigo}'
+            message = (
+                f'Hola {documento.nombre_estudiante},\n\n'
+                f'Tu formato PPP {documento.codigo} fue aprobado.\n\n'
+                'Ya puedes continuar con el siguiente paso del proceso.\n\n'
+                'Saludos.\n'
+            )
+        else:
+            subject = f'Formato PPP rechazado - {documento.codigo}'
+            message = (
+                f'Hola {documento.nombre_estudiante},\n\n'
+                f'Tu formato PPP {documento.codigo} fue rechazado.\n\n'
+                f'Motivo: {reason}\n\n'
+                'Debes corregir el documento y volver a presentarlo.\n\n'
+                'Saludos.\n'
+            )
+
+        send_mail(
+            subject,
+            message,
+            None,
+            [recipient],
+            fail_silently=False,
+        )
+        return True
+
+    def get(self, request):
+        permission_error = self._assert_reviewer(request)
+        if permission_error:
+            return permission_error
+
+        documentos = (
+            GeneratedDocument.objects
+            .select_related('usuario', 'usuario__perfil_uleam')
+            .filter(estado='en_revision')
+            .order_by('-fecha_revision', '-fecha_generacion')
+        )
+
+        serializer = PppReviewDocumentSerializer(documentos, many=True)
+        return Response({
+            'items': serializer.data,
+            'total': documentos.count(),
+        }, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        permission_error = self._assert_reviewer(request)
+        if permission_error:
+            return permission_error
+
+        serializer = PppReviewDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        codigo_documento = serializer.validated_data['codigo_documento']
+        accion = serializer.validated_data['accion']
+        motivo_rechazo = serializer.validated_data.get('motivo_rechazo', '').strip()
+
+        try:
+            documento = GeneratedDocument.objects.select_related('usuario', 'usuario__perfil_uleam').get(codigo=codigo_documento)
+        except GeneratedDocument.DoesNotExist:
+            return Response({'detail': 'No se encontró el documento.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if documento.estado != 'en_revision':
+            return Response({'detail': 'El documento ya fue revisado.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            if accion == 'aprobar':
+                documento.estado = 'aprobado'
+                documento.motivo_rechazo = ''
+                documento.fecha_revision = timezone.now()
+                documento.save(update_fields=['estado', 'motivo_rechazo', 'fecha_revision'])
+                self._send_review_email(documento, 'aprobar')
+                return Response({
+                    'message': 'Documento aprobado y notificación enviada.',
+                    'codigo_documento': documento.codigo,
+                    'estado': documento.estado,
+                }, status=status.HTTP_200_OK)
+
+            estado_rechazo = 'rechazado_alteracion' if any(keyword in motivo_rechazo.lower() for keyword in ['manipul', 'alter', 'firma']) else 'rechazado_calidad'
+            documento.estado = estado_rechazo
+            documento.motivo_rechazo = motivo_rechazo
+            documento.fecha_revision = timezone.now()
+            documento.save(update_fields=['estado', 'motivo_rechazo', 'fecha_revision'])
+            self._send_review_email(documento, 'rechazar', motivo_rechazo)
+            return Response({
+                'message': 'Documento rechazado y notificación enviada.',
+                'codigo_documento': documento.codigo,
+                'estado': documento.estado,
+                'motivo_rechazo': documento.motivo_rechazo,
+            }, status=status.HTTP_200_OK)
+        except Exception as exc:
+            return Response({'detail': f'No se pudo completar la revisión: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

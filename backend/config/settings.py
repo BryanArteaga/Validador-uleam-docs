@@ -174,6 +174,9 @@ if DEBUG:
     ]
 
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = [
+    'X-Documento-Codigo',
+]
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',

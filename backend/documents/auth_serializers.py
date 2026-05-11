@@ -13,6 +13,7 @@ from .auth_utils import (
     crear_o_actualizar_perfil,
     extraer_cedula_de_email,
     generar_contrasena_temporal,
+    validar_correo_acceso,
     validar_email_institucional,
     validar_nombre_apellido,
 )
@@ -91,9 +92,9 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
     def validate_correo_institucional(self, value):
-        if not validar_email_institucional(value):
+        if not validar_correo_acceso(value):
             raise serializers.ValidationError(
-                'El correo debe tener el formato e<numero_de_cedula>@live.uleam.edu.ec.'
+                'El correo debe ser institucional ULEAM: e<cedula>@live.uleam.edu.ec o nombre.apellido@uleam.edu.ec.'
             )
 
         return value.strip().lower()

@@ -316,6 +316,65 @@ export async function changePassword(
   return data
 }
 
+export async function resendTemporaryPassword(
+  correoInstitucional: string,
+): Promise<{ message: string; correo: string }> {
+  const response = await fetch(`${API_BASE_URL}/auth/resend-password/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      correo_institucional: correoInstitucional,
+    }),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    if (response.status === 429) {
+      const retryAfter = data?.retry_after || 300
+      throw new Error(`Por favor, espera ${retryAfter} segundos antes de solicitar otro reenvío`)
+    }
+    const message = data?.error || data?.detail || 'No se pudo reenviar la contraseña'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+export async function downloadTemplateWithData(
+  templateName: string,
+  accessToken: string,
+): Promise<void> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/templates/${templateName}/`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    })
+
+    if (!response.ok) {
+      throw new Error(`No se pudo descargar el template: ${response.statusText}`)
+    }
+
+    const html = await response.text()
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = templateName.endsWith('.html') ? templateName : `${templateName}.html`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Error desconocido'
+    throw new Error(`No se pudo descargar el formato: ${message}`)
+  }
+}
+
 export async function generateFormatPdf(
   payload: GenerateFormatPayload,
   accessToken: string,

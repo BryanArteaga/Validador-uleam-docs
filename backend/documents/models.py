@@ -98,6 +98,7 @@ class UserProfile(models.Model):
     must_change_password = models.BooleanField(default=True)
     temp_password_expires_at = models.DateTimeField(null=True, blank=True)
     password_changed_at = models.DateTimeField(null=True, blank=True)
+    last_resend_password_at = models.DateTimeField(null=True, blank=True)
     
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)

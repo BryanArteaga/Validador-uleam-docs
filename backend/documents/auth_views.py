@@ -55,7 +55,7 @@ class RegisterView(APIView):
                 mensaje,
                 None,
                 [correo_institucional],
-                fail_silently=True,
+                fail_silently=False,
             )
         except Exception as exc:
             result['usuario'].delete()

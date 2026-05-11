@@ -39,7 +39,7 @@ def validar_nombre_apellido(valor: str) -> bool:
     texto = (valor or '').strip()
     if not texto:
         return False
-    return bool(re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'\-\s]+", texto))
+    return bool(re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'\-]+", texto))
 
 
 def generar_contrasena_temporal(longitud: int = 12) -> str:

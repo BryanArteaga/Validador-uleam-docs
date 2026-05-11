@@ -92,3 +92,61 @@ export interface GenerateFormatPayload {
   celular?: string
   correo_personal?: string
 }
+
+export interface GenerateFormatResult {
+  blob: Blob
+  codigoDocumento: string | null
+}
+
+export type PppReviewState = "pendiente" | "en_revision" | "aprobado" | "rechazado"
+
+export interface UploadScannedPppResponse {
+  message: string
+  codigo_documento: string
+  estado: string
+  reason: string
+  details?: Record<string, string>
+}
+
+export interface PppReviewQueueItem {
+  id: number
+  codigo: string
+  usuario_nombre: string
+  usuario_email: string
+  email_institucional: string
+  nombre_estudiante: string
+  cedula_estudiante: string
+  carrera: string
+  semestre: number
+  tipo_practicas: string
+  periodo: string
+  empresa: string
+  supervisor: string
+  celular: string
+  correo_personal: string
+  estado: string
+  motivo_rechazo: string
+  fecha_generacion: string
+  fecha_escaneado: string | null
+  fecha_revision: string | null
+  pdf_original_url?: string | null
+  pdf_escaneado_url?: string | null
+}
+
+export interface PppReviewQueueResponse {
+  items: PppReviewQueueItem[]
+  total: number
+}
+
+export interface PppReviewDecisionPayload {
+  codigo_documento: string
+  accion: "aprobar" | "rechazar"
+  motivo_rechazo?: string
+}
+
+export interface PppReviewDecisionResponse {
+  message: string
+  codigo_documento: string
+  estado: string
+  motivo_rechazo?: string
+}

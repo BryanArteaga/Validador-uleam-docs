@@ -1,30 +1,39 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { CheckCircle2, CircleAlert, FileText, KeyRound, LogIn, UserPlus } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { CheckCircle2, CircleAlert, Clock3, FileText, KeyRound, LogIn, Upload, UserPlus } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { changePassword, generateFormatPdf, loginUser, registerUser } from "@/lib/api"
-import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload } from "@/lib/types"
+import { changePassword, generateFormatPdf, loginUser, registerUser, uploadScannedPppPdf } from "@/lib/api"
+import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload, PppReviewState } from "@/lib/types"
 
-const institutionalEmailPattern = /^e\d+@live\.uleam\.edu\.ec$/i
+const institutionalStudentEmailPattern = /^e\d+@live\.uleam\.edu\.ec$/i
+const institutionalReviewerEmailPattern = /^[a-záéíóúüñ.\-]+@uleam\.edu\.ec$/i
 const namePattern = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'\-\s]+$/
 
 const registerSchema = z.object({
   nombres: z.string().min(2, "Los nombres son obligatorios").regex(namePattern, "Los nombres no pueden contener números"),
   apellidos: z.string().min(2, "Los apellidos son obligatorios").regex(namePattern, "Los apellidos no pueden contener números"),
-  correo_institucional: z.string().regex(institutionalEmailPattern, "Debe usar el formato e<cedula>@live.uleam.edu.ec"),
+  correo_institucional: z.string().regex(institutionalStudentEmailPattern, "Debe usar el formato e<cedula>@live.uleam.edu.ec"),
 })
 
 const loginSchema = z.object({
-  correo_institucional: z.string().regex(institutionalEmailPattern, "Debe usar el correo institucional ULEAM"),
+  correo_institucional: z
+    .string()
+    .regex(
+      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}`, "i"),
+      "Debe usar un correo institucional ULEAM válido",
+    ),
   password: z.string().min(1, "La contraseña temporal es obligatoria"),
 })
 
@@ -46,6 +55,8 @@ type SessionState = {
   nombreCompleto: string
   cedula?: string
   mustChangePassword: boolean
+  isStaff?: boolean
+  isSuperuser?: boolean
 } | null
 
 type FormatoFormState = {
@@ -60,6 +71,16 @@ type FormatoItem = {
   key: "practicas" | "vinculacion" | "investigacion" | "rubrica"
   nombre: string
   descripcion: string
+}
+
+type PppUploadHistoryItem = {
+  id: string
+  createdAt: string
+  fileName: string
+  codigoDocumento: string
+  status: PppReviewState
+  reason: string
+  details?: Record<string, string>
 }
 
 const defaultRegisterValues: RegisterFormValues = {
@@ -114,7 +135,30 @@ function extractCedulaFromEmail(email: string): string {
   return match?.[1] || ""
 }
 
+function getPppHistoryStorageKey(codigoDocumento: string): string {
+  return `uleam-ppp-upload-history-${codigoDocumento}`
+}
+
+function loadPppUploadHistory(codigoDocumento: string): PppUploadHistoryItem[] {
+  if (typeof window === "undefined") return []
+
+  const raw = window.localStorage.getItem(getPppHistoryStorageKey(codigoDocumento))
+  if (!raw) return []
+
+  try {
+    return JSON.parse(raw) as PppUploadHistoryItem[]
+  } catch {
+    return []
+  }
+}
+
+function savePppUploadHistory(codigoDocumento: string, history: PppUploadHistoryItem[]): void {
+  if (typeof window === "undefined") return
+  window.localStorage.setItem(getPppHistoryStorageKey(codigoDocumento), JSON.stringify(history))
+}
+
 export default function HomePage() {
+  const router = useRouter()
   const [activeTab, setActiveTab] = useState<"register" | "login">("register")
   const [selectedFormato, setSelectedFormato] = useState<FormatoItem["key"] | null>(null)
   const [notice, setNotice] = useState<AuthNotice | null>({
@@ -124,6 +168,11 @@ export default function HomePage() {
   })
   const [session, setSession] = useState<SessionState>(null)
   const [generatingPdf, setGeneratingPdf] = useState(false)
+  const [uploadingPdf, setUploadingPdf] = useState(false)
+  const [generatedCodigoDocumento, setGeneratedCodigoDocumento] = useState<string | null>(null)
+  const [generatedPppStatus, setGeneratedPppStatus] = useState<PppReviewState | null>(null)
+  const [lastPppReview, setLastPppReview] = useState<{ reason: string; details?: Record<string, string> } | null>(null)
+  const [pppUploadHistory, setPppUploadHistory] = useState<PppUploadHistoryItem[]>([])
   const [formatoForm, setFormatoForm] = useState<FormatoFormState>({
     carrera: "TI",
     semestre: 1,
@@ -131,6 +180,7 @@ export default function HomePage() {
     celular: "",
     correo_personal: "",
   })
+  const scannedPdfInputRef = useRef<HTMLInputElement>(null)
 
   const registerForm = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
@@ -154,14 +204,27 @@ export default function HomePage() {
         title: "Sesión recuperada",
         description: "Tu sesión sigue activa en este navegador.",
       })
+
+      if (stored.isStaff || stored.isSuperuser) {
+        router.replace("/reviewer")
+      }
     }
-  }, [])
+  }, [router])
 
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 4200)
     return () => window.clearTimeout(timer)
   }, [notice])
+
+  useEffect(() => {
+    if (!generatedCodigoDocumento) {
+      setPppUploadHistory([])
+      return
+    }
+
+    setPppUploadHistory(loadPppUploadHistory(generatedCodigoDocumento))
+  }, [generatedCodigoDocumento])
 
   const handleRegister = async (values: RegisterFormValues) => {
     try {
@@ -209,12 +272,22 @@ export default function HomePage() {
         nombreCompleto: response.usuario.nombre_completo,
         cedula: response.usuario.cedula || extractCedulaFromEmail(response.usuario.email),
         mustChangePassword: response.must_change_password,
+        isStaff: response.usuario.is_staff,
+        isSuperuser: response.usuario.is_superuser,
       }
 
       setSession(nextSession)
       setSelectedFormato(null)
+      setGeneratedCodigoDocumento(null)
+      setGeneratedPppStatus(null)
+      setLastPppReview(null)
+      setPppUploadHistory([])
       if (typeof window !== "undefined") {
         window.localStorage.setItem("uleam-session", JSON.stringify(nextSession))
+      }
+
+      if (response.usuario.is_staff || response.usuario.is_superuser) {
+        router.replace("/reviewer")
       }
 
       setNotice({
@@ -251,6 +324,10 @@ export default function HomePage() {
 
     setSession(null)
     setSelectedFormato(null)
+    setGeneratedCodigoDocumento(null)
+    setGeneratedPppStatus(null)
+    setLastPppReview(null)
+    setPppUploadHistory([])
     setActiveTab("login")
     loginForm.reset(defaultLoginValues)
     setNotice({
@@ -314,8 +391,8 @@ export default function HomePage() {
         correo_personal: formatoForm.correo_personal.trim().toLowerCase(),
       }
 
-      const blob = await generateFormatPdf(payload, session.accessToken)
-      const url = window.URL.createObjectURL(blob)
+      const result = await generateFormatPdf(payload, session.accessToken)
+      const url = window.URL.createObjectURL(result.blob)
       const link = document.createElement("a")
       const fecha = new Date().toISOString().slice(0, 10)
       link.href = url
@@ -324,11 +401,16 @@ export default function HomePage() {
       link.click()
       link.remove()
       window.URL.revokeObjectURL(url)
+      setGeneratedCodigoDocumento(result.codigoDocumento)
+      setGeneratedPppStatus("pendiente")
+      setLastPppReview(null)
 
       setNotice({
         kind: "success",
         title: "PDF generado",
-        description: "El formato se descargo correctamente.",
+        description: result.codigoDocumento
+          ? `El formato se descargó correctamente. Código: ${result.codigoDocumento}`
+          : "El formato se descargó correctamente.",
       })
     } catch (error) {
       setNotice({
@@ -340,6 +422,103 @@ export default function HomePage() {
       setGeneratingPdf(false)
     }
   }
+
+  const handleChooseScannedPdf = () => {
+    if (!generatedCodigoDocumento || uploadingPdf) return
+    scannedPdfInputRef.current?.click()
+  }
+
+  const handleScannedPdfSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file || !generatedCodigoDocumento || !session?.accessToken) return
+
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setNotice({
+        kind: "error",
+        title: "Formato inválido",
+        description: "Solo se aceptan archivos PDF.",
+      })
+      return
+    }
+
+    try {
+      setUploadingPdf(true)
+      const response = await uploadScannedPppPdf(file, generatedCodigoDocumento, session.accessToken)
+      const normalizedStatus: PppReviewState = response.estado === "en_revision" ? "en_revision" : response.estado === "aprobado" ? "aprobado" : response.estado.startsWith("rechazado") ? "rechazado" : "pendiente"
+      setGeneratedPppStatus(normalizedStatus)
+      setLastPppReview({ reason: response.reason || response.message, details: response.details })
+      setPppUploadHistory((previousHistory) => {
+        const uploadedItem: PppUploadHistoryItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: new Date().toISOString(),
+          fileName: file.name,
+          codigoDocumento: generatedCodigoDocumento,
+          status: normalizedStatus,
+          reason: response.reason || response.message,
+          details: response.details,
+        }
+
+        const nextHistory: PppUploadHistoryItem[] = [
+          uploadedItem,
+          ...previousHistory,
+        ].slice(0, 6)
+
+        savePppUploadHistory(generatedCodigoDocumento, nextHistory)
+        return nextHistory
+      })
+      setNotice({
+        kind: normalizedStatus === "rechazado" ? "error" : "success",
+        title: normalizedStatus === "rechazado" ? "PDF rechazado" : "PDF recibido",
+        description: response.reason || response.message,
+      })
+    } catch (error) {
+      setGeneratedPppStatus("rechazado")
+      const reason = error instanceof Error ? error.message : "No se pudo subir el PDF"
+      setLastPppReview({ reason })
+      setPppUploadHistory((previousHistory) => {
+        const rejectedItem: PppUploadHistoryItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: new Date().toISOString(),
+          fileName: file.name,
+          codigoDocumento: generatedCodigoDocumento,
+          status: "rechazado",
+          reason,
+        }
+
+        const nextHistory: PppUploadHistoryItem[] = [
+          rejectedItem,
+          ...previousHistory,
+        ].slice(0, 6)
+
+        savePppUploadHistory(generatedCodigoDocumento, nextHistory)
+        return nextHistory
+      })
+      setNotice({
+        kind: "error",
+        title: "No se pudo subir el PDF",
+        description: error instanceof Error ? error.message : "Inténtalo de nuevo.",
+      })
+    } finally {
+      setUploadingPdf(false)
+    }
+  }
+
+  const pppStatusLabel: Record<PppReviewState, string> = {
+    pendiente: "PENDIENTE",
+    en_revision: "EN REVISIÓN",
+    aprobado: "APROBADO",
+    rechazado: "RECHAZADO",
+  }
+
+  const pppStatusClassName: Record<PppReviewState, string> = {
+    pendiente: "bg-warning text-warning-foreground",
+    en_revision: "bg-blue-600 text-white",
+    aprobado: "bg-success text-success-foreground",
+    rechazado: "bg-destructive text-destructive-foreground",
+  }
+
+  const pppWorkflowUnlocked = selectedFormato === "practicas" && Boolean(generatedCodigoDocumento)
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6">
@@ -372,6 +551,8 @@ export default function HomePage() {
                         className="h-auto justify-start border-slate-300 py-3 text-left"
                         onClick={() => {
                           setSelectedFormato(formato.key)
+                          setGeneratedCodigoDocumento(null)
+                          setGeneratedPppStatus(null)
                           setNotice({
                             kind: "info",
                             title: "Formato seleccionado",
@@ -477,6 +658,110 @@ export default function HomePage() {
                       <Button type="button" onClick={handleGenerateSelectedFormat} disabled={generatingPdf} className="bg-slate-900 text-white hover:bg-slate-900">
                         {generatingPdf ? "Generando PDF..." : "Generar PDF"}
                       </Button>
+
+                      {selectedFormato === "practicas" && (
+                        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4 shadow-sm">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-slate-900">Subida de PDF escaneado</p>
+                              {generatedPppStatus && (
+                                <Badge className={pppStatusClassName[generatedPppStatus]}>{pppStatusLabel[generatedPppStatus]}</Badge>
+                              )}
+                            </div>
+                            <p className="text-xs sm:text-sm text-slate-600">
+                              Solo se aceptan archivos PDF. Si es escaneado, debe tener una calidad mínima aproximada de 300 ppp.
+                            </p>
+                            <div className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                              <p className="text-xs uppercase tracking-wide text-slate-500">Estado del flujo</p>
+                              <p className="mt-1 font-medium text-slate-900">
+                                {generatedCodigoDocumento
+                                  ? `Documento generado: ${generatedCodigoDocumento}`
+                                  : "Genera primero el PDF para habilitar la subida y guardar historial."}
+                              </p>
+                            </div>
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="gap-2 sm:min-w-[220px]"
+                                onClick={handleChooseScannedPdf}
+                                disabled={!pppWorkflowUnlocked || uploadingPdf}
+                              >
+                                <Upload className="h-4 w-4" />
+                                {uploadingPdf
+                                  ? "Subiendo PDF..."
+                                  : pppWorkflowUnlocked
+                                    ? "Subir PDF escaneado"
+                                    : "Genera primero el PDF"}
+                              </Button>
+                              <input
+                                ref={scannedPdfInputRef}
+                                type="file"
+                                accept="application/pdf,.pdf"
+                                className="hidden"
+                                onChange={handleScannedPdfSelected}
+                              />
+                            </div>
+
+                            {pppWorkflowUnlocked && generatedPppStatus && lastPppReview && (
+                              <div className="space-y-2 rounded-lg border bg-white p-3 text-sm">
+                                <p className="font-semibold text-slate-900">Detalle de estado actual</p>
+                                <p className="text-slate-700">{lastPppReview.reason}</p>
+                                {lastPppReview.details && Object.keys(lastPppReview.details).length > 0 && (
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    {Object.entries(lastPppReview.details).map(([key, value]) => (
+                                      <div key={key} className="rounded border bg-slate-50 px-2 py-1">
+                                        <p className="text-[11px] uppercase text-slate-500">{key}</p>
+                                        <p className="text-xs text-slate-800 break-words">{value}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2">
+                                <Clock3 className="h-4 w-4 text-slate-700" />
+                                <p className="text-sm font-semibold text-slate-900">Historial de subidas</p>
+                              </div>
+                              <Badge variant="outline" className="border-slate-300 text-slate-700">
+                                {pppUploadHistory.length}
+                              </Badge>
+                            </div>
+
+                            <div className="mt-4 max-h-[320px] space-y-3 overflow-y-auto pr-1">
+                              {!pppWorkflowUnlocked ? (
+                                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                                  El historial se activa cuando generas el PDF de prácticas.
+                                </div>
+                              ) : pppUploadHistory.length === 0 ? (
+                                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                                  Aún no hay subidas registradas para este documento.
+                                </div>
+                              ) : (
+                                pppUploadHistory.map((item) => (
+                                  <div key={item.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <p className="break-words font-medium text-slate-900">{item.fileName}</p>
+                                        <p className="break-words text-[11px] text-slate-500">{item.codigoDocumento}</p>
+                                      </div>
+                                      <Badge className={pppStatusClassName[item.status]}>{pppStatusLabel[item.status]}</Badge>
+                                    </div>
+                                    <p className="mt-2 break-words text-xs text-slate-600">{item.reason}</p>
+                                    <p className="mt-2 text-[11px] uppercase tracking-wide text-slate-500">
+                                      {new Date(item.createdAt).toLocaleString("es-EC")}
+                                    </p>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -495,8 +780,9 @@ export default function HomePage() {
                 </CardContent>
               </Card>
             ) : (
-              <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "register" | "login")} className="space-y-4">
-                <TabsList className="grid w-full grid-cols-2 border border-slate-200 bg-white">
+              <div className="space-y-4">
+                <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "register" | "login")} className="space-y-4">
+                  <TabsList className="grid w-full grid-cols-2 border border-slate-200 bg-white">
                   <TabsTrigger value="register" className="gap-2">
                     <UserPlus className="h-4 w-4" />
                     Registro
@@ -587,7 +873,8 @@ export default function HomePage() {
                     </CardContent>
                   </Card>
                 </TabsContent>
-              </Tabs>
+                </Tabs>
+              </div>
             )}
         </section>
       </div>

@@ -10,7 +10,12 @@ import {
   AuthRegisterResponse,
   Document,
   DocumentStatus,
+  GenerateFormatResult,
   GenerateFormatPayload,
+  PppReviewDecisionPayload,
+  PppReviewDecisionResponse,
+  PppReviewQueueResponse,
+  UploadScannedPppResponse,
   ValidationDifference,
 } from "./types"
 
@@ -319,7 +324,7 @@ export async function changePassword(
 export async function generateFormatPdf(
   payload: GenerateFormatPayload,
   accessToken: string,
-): Promise<Blob> {
+): Promise<GenerateFormatResult> {
   const response = await fetch(`${API_BASE_URL}/formats/generate-pdf/`, {
     method: 'POST',
     headers: {
@@ -340,5 +345,73 @@ export async function generateFormatPdf(
     throw new Error(message)
   }
 
-  return await response.blob()
+  return {
+    blob: await response.blob(),
+    codigoDocumento: response.headers.get('X-Documento-Codigo'),
+  }
+}
+
+export async function uploadScannedPppPdf(
+  file: File,
+  codigoDocumento: string,
+  accessToken: string,
+): Promise<UploadScannedPppResponse> {
+  const formData = new FormData()
+  formData.append('codigo_documento', codigoDocumento)
+  formData.append('pdf_escaneado', file)
+
+  const response = await fetch(`${API_BASE_URL}/formats/upload-scanned/`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: formData,
+  })
+
+  const data = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(data?.message || data?.reason || data?.detail || 'No se pudo subir el PDF escaneado')
+  }
+
+  return data as UploadScannedPppResponse
+}
+
+export async function getPppReviewQueue(accessToken: string): Promise<PppReviewQueueResponse> {
+  const response = await fetch(`${API_BASE_URL}/formats/review-queue/`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  const data = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(data?.detail || 'No se pudo cargar la cola de revisión')
+  }
+
+  return data as PppReviewQueueResponse
+}
+
+export async function submitPppReviewDecision(
+  payload: PppReviewDecisionPayload,
+  accessToken: string,
+): Promise<PppReviewDecisionResponse> {
+  const response = await fetch(`${API_BASE_URL}/formats/review-queue/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(data?.detail || data?.motivo_rechazo || data?.message || 'No se pudo procesar la revisión')
+  }
+
+  return data as PppReviewDecisionResponse
 }

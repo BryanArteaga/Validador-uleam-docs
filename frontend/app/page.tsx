@@ -13,8 +13,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { changePassword, generateFormatPdf, loginUser, registerUser, uploadScannedPppPdf } from "@/lib/api"
-import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload, PppReviewState } from "@/lib/types"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { changePassword, generateFormatPdf, loginUser, registerUser, resendTemporaryPassword, downloadTemplateWithData } from "@/lib/api"
+import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload } from "@/lib/types"
 
 const institutionalStudentEmailPattern = /^e\d+@live\.uleam\.edu\.ec$/i
 const institutionalReviewerEmailPattern = /^[a-záéíóúüñ.\-]+@uleam\.edu\.ec$/i
@@ -315,6 +316,22 @@ export default function HomePage() {
     }
   }
 
+  const handleChangePassword = async () => {
+    // abrir modal en lugar de usar prompt
+    if (!session?.accessToken) return
+    setShowChangeModal(true)
+  }
+
+  const [showChangeModal, setShowChangeModal] = useState(false)
+  const [newPasswordInput, setNewPasswordInput] = useState("")
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState("")
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [showResendModal, setShowResendModal] = useState(false)
+  const [resendEmail, setResendEmail] = useState("")
+  const [resendingPassword, setResendingPassword] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
+
   const handleLogout = () => {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("uleam-session")
@@ -372,6 +389,70 @@ export default function HomePage() {
       setNotice({ kind: "error", title: "No se pudo cambiar", description: error instanceof Error ? error.message : "Intenta de nuevo." })
     } finally {
       setChangingPassword(false)
+    }
+  }
+
+  const handleResendPassword = async () => {
+    if (!resendEmail.trim()) {
+      setNotice({ kind: "error", title: "Campo requerido", description: "Ingresa tu correo institucional." })
+      return
+    }
+
+    try {
+      setResendingPassword(true)
+      await resendTemporaryPassword(resendEmail.trim().toLowerCase())
+
+      setNotice({
+        kind: "success",
+        title: "Contraseña reenviada",
+        description: "Se ha enviado una nueva contraseña temporal a tu correo institucional.",
+      })
+
+      // Iniciar cooldown de 5 minutos
+      setResendCooldown(300)
+      setResendEmail("")
+      setShowResendModal(false)
+
+      // Decremento del contador cada segundo
+      const interval = setInterval(() => {
+        setResendCooldown((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval)
+            return 0
+          }
+          return prev - 1
+        })
+      }, 1000)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo reenviar la contraseña"
+      setNotice({ kind: "error", title: "Error al reenviar", description: message })
+    } finally {
+      setResendingPassword(false)
+    }
+  }
+
+  const handleDownloadTemplate = async (templateName: string) => {
+    if (!session?.accessToken) {
+      setNotice({ kind: "error", title: "Error", description: "Debes iniciar sesión primero" })
+      return
+    }
+
+    try {
+      setDownloadingTemplate(true)
+      await downloadTemplateWithData(templateName, session.accessToken)
+      setNotice({
+        kind: "success",
+        title: "Descargado",
+        description: `El formato ${templateName} se ha descargado con tus datos pre-llenados.`,
+      })
+    } catch (error) {
+      setNotice({
+        kind: "error",
+        title: "Error al descargar",
+        description: error instanceof Error ? error.message : "No se pudo descargar el formato",
+      })
+    } finally {
+      setDownloadingTemplate(false)
     }
   }
 
@@ -920,15 +1001,26 @@ export default function HomePage() {
                     </div>
                   )}
 
-                  <div className="space-y-2">
-                    <Label>Celular (opcional)</Label>
-                    <Input
-                      placeholder="0999999999"
-                      value={formatoForm.celular}
-                      onChange={(e) =>
-                        setFormatoForm((prev) => ({ ...prev, celular: e.target.value }))
-                      }
-                    />
+                  <div className="flex flex-wrap gap-3">
+                    <Button onClick={handleChangePassword} className="gap-2">
+                      <KeyRound className="h-4 w-4" />
+                      Cambiar contraseña
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleDownloadTemplate('PAT-04-F-002-Propuesta.html')}
+                      disabled={downloadingTemplate}
+                      className="gap-2"
+                    >
+                      <FileText className="h-4 w-4" />
+                      {downloadingTemplate ? "Descargando..." : "Descargar Propuesta PAT-04"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={handleLogout}
+                    >
+                      Cerrar sesión
+                    </Button>
                   </div>
 
                   <div className="space-y-2">
@@ -953,6 +1045,113 @@ export default function HomePage() {
                   </Button>
                 </CardContent>
               </Card>
+            ) : (
+              <div className="space-y-4">
+                <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "register" | "login")} className="space-y-4">
+                  <TabsList className="grid w-full grid-cols-2 border border-slate-200 bg-white">
+                  <TabsTrigger value="register" className="gap-2">
+                    <UserPlus className="h-4 w-4" />
+                    Registro
+                  </TabsTrigger>
+                  <TabsTrigger value="login" className="gap-2">
+                    <LogIn className="h-4 w-4" />
+                    Inicio de sesión
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="register">
+                  <Card className="border-slate-200 bg-white shadow-sm">
+                    <CardHeader>
+                      <CardTitle className="text-2xl">Registro</CardTitle>
+                      <CardDescription>
+                        Ingresa tus datos institucionales.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={registerForm.handleSubmit(handleRegister)} className="space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <Label htmlFor="nombres">Nombres</Label>
+                            <Input id="nombres" placeholder="Ej: Juan Carlos" {...registerForm.register("nombres")} />
+                            {registerForm.formState.errors.nombres && (
+                              <p className="text-sm text-destructive">{registerForm.formState.errors.nombres.message}</p>
+                            )}
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="apellidos">Apellidos</Label>
+                            <Input id="apellidos" placeholder="Ej: González López" {...registerForm.register("apellidos")} />
+                            {registerForm.formState.errors.apellidos && (
+                              <p className="text-sm text-destructive">{registerForm.formState.errors.apellidos.message}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="correo_institucional">Correo institucional</Label>
+                          <Input id="correo_institucional" placeholder="e1234567890@live.uleam.edu.ec" {...registerForm.register("correo_institucional")} />
+                          {registerForm.formState.errors.correo_institucional && (
+                            <p className="text-sm text-destructive">{registerForm.formState.errors.correo_institucional.message}</p>
+                          )}
+                        </div>
+
+
+
+                        <Button type="submit" className="w-full gap-2">
+                          <UserPlus className="h-4 w-4" />
+                          Registrar usuario
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+
+                <TabsContent value="login">
+                  <Card className="border-slate-200 bg-white shadow-sm">
+                    <CardHeader>
+                      <CardTitle className="text-2xl">Iniciar sesión</CardTitle>
+                      <CardDescription>
+                        Usa el correo institucional y la contraseña temporal que recibiste por correo.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <form onSubmit={loginForm.handleSubmit(handleLogin)} className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="login_correo">Correo institucional</Label>
+                          <Input id="login_correo" placeholder="e1234567890@live.uleam.edu.ec" {...loginForm.register("correo_institucional")} />
+                          {loginForm.formState.errors.correo_institucional && (
+                            <p className="text-sm text-destructive">{loginForm.formState.errors.correo_institucional.message}</p>
+                          )}
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="password">Contraseña temporal</Label>
+                          <Input id="password" type="password" placeholder="Ingresa tu contraseña temporal" {...loginForm.register("password")} />
+                          {loginForm.formState.errors.password && (
+                            <p className="text-sm text-destructive">{loginForm.formState.errors.password.message}</p>
+                          )}
+                        </div>
+
+                        <Button type="submit" className="w-full gap-2">
+                          <LogIn className="h-4 w-4" />
+                          Iniciar sesión
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="w-full"
+                          onClick={() => {
+                            setShowResendModal(true)
+                            setResendEmail(loginForm.getValues("correo_institucional"))
+                          }}
+                        >
+                          ¿No recibiste la contraseña? Reenviarla
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+                </Tabs>
+              </div>
             )}
           </div>
 
@@ -1110,6 +1309,60 @@ export default function HomePage() {
             </Card>
           </div>
         </div>
+      )}
+      {showResendModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="w-full max-w-md p-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Reenviar contraseña temporal</CardTitle>
+                <CardDescription>Te enviaremos una nueva contraseña temporal al correo institucional.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="resend_email">Correo institucional</Label>
+                    <Input
+                      id="resend_email"
+                      placeholder="e1234567890@live.uleam.edu.ec"
+                      value={resendEmail}
+                      onChange={(e) => setResendEmail(e.target.value)}
+                      disabled={resendCooldown > 0}
+                    />
+                  </div>
+
+                  {resendCooldown > 0 && (
+                    <p className="text-sm text-amber-600">
+                      Puedes reenviar en {Math.floor(resendCooldown / 60)}:{String(resendCooldown % 60).padStart(2, "0")}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setShowResendModal(false)
+                        setResendEmail("")
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      onClick={handleResendPassword}
+                      disabled={resendingPassword || resendCooldown > 0 || !resendEmail.trim()}
+                    >
+                      {resendingPassword ? "Reenviando..." : "Reenviar"}
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
 
         {notice && (
           <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">

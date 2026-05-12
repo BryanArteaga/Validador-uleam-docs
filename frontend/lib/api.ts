@@ -347,7 +347,14 @@ export async function generateFormatPdf(
 
   return {
     blob: await response.blob(),
-    codigoDocumento: response.headers.get('X-Documento-Codigo'),
+    codigoDocumento:
+      response.headers.get('X-Documento-Codigo') ||
+      response.headers
+        .get('Content-Disposition')
+        ?.match(/filename="?([^";]+)"?$/i)
+        ?.[1]
+        ?.replace(/\.pdf$/i, '' ) ||
+      null,
   }
 }
 

@@ -3,6 +3,7 @@ Views for documents app
 """
 from datetime import date
 from io import BytesIO
+import logging
 import os
 
 from django.http import HttpResponse
@@ -24,6 +25,9 @@ from .serializers import (
     PppReviewDocumentSerializer,
 )
 from .validators import DocumentValidator
+
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
@@ -353,9 +357,22 @@ class UploadScannedPppPdfView(APIView):
         codigo_documento = serializer.validated_data['codigo_documento']
         pdf_escaneado = serializer.validated_data['pdf_escaneado']
 
+        logger.info(
+            "Upload PPP recibido: user=%s codigo=%s archivo=%s tamano=%s",
+            getattr(request.user, 'username', None),
+            codigo_documento,
+            getattr(pdf_escaneado, 'name', None),
+            getattr(pdf_escaneado, 'size', None),
+        )
+
         try:
             documento = GeneratedDocument.objects.get(codigo=codigo_documento, usuario=request.user)
         except GeneratedDocument.DoesNotExist:
+            logger.warning(
+                "Upload PPP sin documento generado: user=%s codigo=%s",
+                getattr(request.user, 'username', None),
+                codigo_documento,
+            )
             return Response({'detail': 'No se encontró el documento generado para este código.'}, status=status.HTTP_404_NOT_FOUND)
 
         from django.core.files.base import ContentFile
@@ -411,6 +428,13 @@ class UploadScannedPppPdfView(APIView):
             documento.motivo_rechazo = ''
             documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
 
+            logger.info(
+                "Upload PPP validado: codigo=%s estado=%s archivo=%s",
+                documento.codigo,
+                documento.estado,
+                getattr(pdf_escaneado, 'name', None),
+            )
+
             return Response({
                 'message': 'PDF recibido correctamente. Queda en revisión.',
                 'codigo_documento': documento.codigo,
@@ -424,6 +448,13 @@ class UploadScannedPppPdfView(APIView):
             documento.estado = 'rechazado_calidad'
         documento.motivo_rechazo = reason
         documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
+
+        logger.info(
+            "Upload PPP rechazado: codigo=%s estado=%s motivo=%s",
+            documento.codigo,
+            documento.estado,
+            reason,
+        )
 
         return Response({
             'message': reason,

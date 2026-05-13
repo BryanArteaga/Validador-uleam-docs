@@ -3,6 +3,11 @@ Serializers for documents app
 """
 from rest_framework import serializers
 from .models import Document, FormatTemplate, GeneratedDocument
+from validators.document_validator import (
+    DEFAULT_DOCUMENT_RULES,
+    DOCUMENT_STATE_APPROVED,
+    DOCUMENT_STATE_REJECTED,
+)
 
 
 class FormatGenerationSerializer(serializers.Serializer):
@@ -152,3 +157,20 @@ class PppReviewDecisionSerializer(serializers.Serializer):
         if attrs.get('accion') == 'rechazar' and not attrs.get('motivo_rechazo', '').strip():
             raise serializers.ValidationError({'motivo_rechazo': 'El motivo de rechazo es obligatorio.'})
         return attrs
+
+
+class DocumentValidationRequestSerializer(serializers.Serializer):
+    """Payload de entrada para validación documental desacoplada."""
+
+    tipo_documento = serializers.ChoiceField(choices=tuple((k, k) for k in DEFAULT_DOCUMENT_RULES.keys()))
+    firmas_detectadas = serializers.IntegerField(min_value=0)
+    sellos_detectados = serializers.IntegerField(min_value=0)
+    logo_detectado = serializers.BooleanField(required=False, default=False)
+    fecha_detectada = serializers.BooleanField(required=False, default=False)
+
+
+class DocumentValidationResponseSerializer(serializers.Serializer):
+    """Respuesta estándar del motor de validación documental."""
+
+    estado = serializers.ChoiceField(choices=[DOCUMENT_STATE_APPROVED, DOCUMENT_STATE_REJECTED])
+    errores = serializers.ListField(child=serializers.CharField(), default=list)

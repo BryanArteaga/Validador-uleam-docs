@@ -18,12 +18,16 @@ from rest_framework.views import APIView
 from .auth_utils import obtener_periodo_actual, extraer_cedula_de_email
 from .models import Document, GeneratedDocument
 from .serializers import (
+    DocumentValidationRequestSerializer,
+    DocumentValidationResponseSerializer,
     DocumentSerializer,
     FormatGenerationSerializer,
     PPPScannedUploadSerializer,
     PppReviewDecisionSerializer,
     PppReviewDocumentSerializer,
 )
+from validators.document_validator import DocumentValidator as SimpleDocumentValidator
+from validators.document_validator import DOCUMENT_STATE_REJECTED
 from .validators import DocumentValidator
 
 
@@ -574,3 +578,41 @@ class PppReviewQueueView(APIView):
             }, status=status.HTTP_200_OK)
         except Exception as exc:
             return Response({'detail': f'No se pudo completar la revisión: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class ValidateDocumentView(APIView):
+    """Endpoint simple para validar datos documentales extraídos (sin OCR)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = DocumentValidationRequestSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            logger.warning('Payload inválido para validate-document: %s', serializer.errors)
+            return Response(
+                {
+                    'estado': DOCUMENT_STATE_REJECTED,
+                    'errores': ['Payload inválido'],
+                    'detalle': serializer.errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            validator = SimpleDocumentValidator()
+            result = validator.validate_document(serializer.validated_data)
+
+            response_serializer = DocumentValidationResponseSerializer(data=result)
+            response_serializer.is_valid(raise_exception=True)
+
+            return Response(response_serializer.data, status=status.HTTP_200_OK)
+        except Exception as exc:
+            logger.exception('Error interno en validate-document: %s', str(exc))
+            return Response(
+                {
+                    'estado': DOCUMENT_STATE_REJECTED,
+                    'errores': ['Error interno de validación'],
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

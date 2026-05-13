@@ -13,9 +13,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { changePassword, generateFormatPdf, loginUser, registerUser, resendTemporaryPassword, downloadTemplateWithData } from "@/lib/api"
-import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload } from "@/lib/types"
+import { changePassword, generateFormatPdf, loginUser, registerUser, uploadScannedPppPdf } from "@/lib/api"
+import type { AuthLoginPayload, AuthRegisterPayload, GenerateFormatPayload, PppReviewState } from "@/lib/types"
 
 const institutionalStudentEmailPattern = /^e\d+@live\.uleam\.edu\.ec$/i
 const institutionalReviewerEmailPattern = /^[a-záéíóúüñ.\-]+@uleam\.edu\.ec$/i
@@ -73,12 +72,26 @@ type FormatoItem = {
   descripcion: string
 }
 
+type PppUploadHistoryStatus = PppReviewState | "generado"
+
+type PppDocumentRegistryItem = {
+  id: string
+  codigoDocumento: string
+  fileName: string
+  createdAt: string
+  status: PppUploadHistoryStatus
+  reason: string
+  details?: Record<string, string>
+  uploadedAt?: string
+  lastUpdatedAt: string
+}
+
 type PppUploadHistoryItem = {
   id: string
   createdAt: string
   fileName: string
   codigoDocumento: string
-  status: PppReviewState
+  status: PppUploadHistoryStatus
   reason: string
   details?: Record<string, string>
 }
@@ -135,38 +148,59 @@ function extractCedulaFromEmail(email: string): string {
   return match?.[1] || ""
 }
 
-function getPppHistoryStorageKey(codigoDocumento: string): string {
-  return `uleam-ppp-upload-history-${codigoDocumento}`
+function getStorageScopeIdentifier(sessionEmail?: string | null): string {
+  return (sessionEmail || "anonymous").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")
 }
 
-function loadPppUploadHistory(codigoDocumento: string): PppUploadHistoryItem[] {
+function getGeneratedCodeStorageKey(sessionEmail?: string | null): string {
+  return `uleam-last-generated-ppp-code-${getStorageScopeIdentifier(sessionEmail)}`
+}
+
+function getPppRegistryStorageKey(sessionEmail: string | undefined | null): string {
+  return `uleam-ppp-registry-${getStorageScopeIdentifier(sessionEmail)}`
+}
+
+function loadPppDocumentRegistry(sessionEmail: string | undefined | null): PppDocumentRegistryItem[] {
   if (typeof window === "undefined") return []
-  const raw = window.localStorage.getItem(getPppHistoryStorageKey(codigoDocumento))
+  const raw = window.localStorage.getItem(getPppRegistryStorageKey(sessionEmail))
   if (!raw) return []
   try {
-    return JSON.parse(raw) as PppUploadHistoryItem[]
+    return JSON.parse(raw) as PppDocumentRegistryItem[]
   } catch {
     return []
   }
 }
 
-function savePppUploadHistory(codigoDocumento: string, history: PppUploadHistoryItem[]): void {
+function savePppDocumentRegistry(sessionEmail: string | undefined | null, registry: PppDocumentRegistryItem[]): void {
   if (typeof window === "undefined") return
-  window.localStorage.setItem(getPppHistoryStorageKey(codigoDocumento), JSON.stringify(history))
+  window.localStorage.setItem(getPppRegistryStorageKey(sessionEmail), JSON.stringify(registry))
 }
 
-function getStoredGeneratedCodigoDocumento(): string | null {
+function getStoredGeneratedCodigoDocumento(sessionEmail?: string | null): string | null {
   if (typeof window === "undefined") return null
-  return window.localStorage.getItem("uleam-last-generated-ppp-code")
+  return window.localStorage.getItem(getGeneratedCodeStorageKey(sessionEmail))
 }
 
-function saveStoredGeneratedCodigoDocumento(codigoDocumento: string | null): void {
+function saveStoredGeneratedCodigoDocumento(sessionEmail: string | undefined | null, codigoDocumento: string | null): void {
   if (typeof window === "undefined") return
+  const storageKey = getGeneratedCodeStorageKey(sessionEmail)
   if (codigoDocumento) {
-    window.localStorage.setItem("uleam-last-generated-ppp-code", codigoDocumento)
+    window.localStorage.setItem(storageKey, codigoDocumento)
     return
   }
-  window.localStorage.removeItem("uleam-last-generated-ppp-code")
+  window.localStorage.removeItem(storageKey)
+}
+
+function upsertPppDocumentRegistryItem(
+  sessionEmail: string | undefined | null,
+  item: PppDocumentRegistryItem,
+): PppDocumentRegistryItem[] {
+  const currentRegistry = loadPppDocumentRegistry(sessionEmail)
+  const nextRegistry = currentRegistry.some((entry) => entry.codigoDocumento === item.codigoDocumento)
+    ? currentRegistry.map((entry) => (entry.codigoDocumento === item.codigoDocumento ? { ...entry, ...item } : entry))
+    : [item, ...currentRegistry]
+  savePppDocumentRegistry(sessionEmail, nextRegistry)
+  return nextRegistry
 }
 
 export default function HomePage() {
@@ -187,12 +221,14 @@ export default function HomePage() {
     correo_personal: "",
   })
   const [generatingPdf, setGeneratingPdf] = useState(false)
-  const [generatedCodigoDocumento, setGeneratedCodigoDocumento] = useState<string | null>(() => getStoredGeneratedCodigoDocumento())
+  const [generatedCodigoDocumento, setGeneratedCodigoDocumento] = useState<string | null>(null)
 
   const [uploadingPdf, setUploadingPdf] = useState(false)
   const [generatedPppStatus, setGeneratedPppStatus] = useState<PppReviewState | null>(null)
   const [lastPppReview, setLastPppReview] = useState<{ reason: string; details?: Record<string, string> } | null>(null)
-  const [pppUploadHistory, setPppUploadHistory] = useState<PppUploadHistoryItem[]>([])
+  const [pppUploadHistory, setPppUploadHistory] = useState<PppDocumentRegistryItem[]>([])
+  const [downloadPopup, setDownloadPopup] = useState<{ fileName: string; codigoDocumento: string } | null>(null)
+  const [historyDetailItem, setHistoryDetailItem] = useState<PppDocumentRegistryItem | null>(null)
   const [searchFormato, setSearchFormato] = useState("")
   const scannedPdfInputRef = useRef<HTMLInputElement>(null)
 
@@ -230,23 +266,19 @@ export default function HomePage() {
   }, [notice])
 
   useEffect(() => {
-    if (currentScreen === "subir" && generatedCodigoDocumento) {
-      setPppUploadHistory(loadPppUploadHistory(generatedCodigoDocumento))
-    }
-  }, [currentScreen, generatedCodigoDocumento])
+    if (!downloadPopup) return
+    const timer = window.setTimeout(() => setDownloadPopup(null), 2200)
+    return () => window.clearTimeout(timer)
+  }, [downloadPopup])
 
   useEffect(() => {
-    if (currentScreen === "subir" && !generatedCodigoDocumento) {
-      const storedCodigo = getStoredGeneratedCodigoDocumento()
-      if (storedCodigo) {
-        setGeneratedCodigoDocumento(storedCodigo)
-      }
+    if (!session?.email) return
+    const storedCodigo = getStoredGeneratedCodigoDocumento(session.email)
+    if (storedCodigo) {
+      setGeneratedCodigoDocumento(storedCodigo)
     }
-  }, [currentScreen, generatedCodigoDocumento])
-
-  useEffect(() => {
-    saveStoredGeneratedCodigoDocumento(generatedCodigoDocumento)
-  }, [generatedCodigoDocumento])
+    setPppUploadHistory(loadPppDocumentRegistry(session.email))
+  }, [session?.email])
 
   const handleRegister = async (values: RegisterFormValues) => {
     try {
@@ -261,7 +293,7 @@ export default function HomePage() {
       setNotice({
         kind: "success",
         title: "Registro completado",
-        description: "Ya puedes iniciar sesión con la contraseña.",
+        description: "Ya puedes iniciar sesión con la contraseña temporal.",
       })
       registerForm.reset(defaultRegisterValues)
     } catch (error) {
@@ -316,27 +348,13 @@ export default function HomePage() {
     }
   }
 
-  const handleChangePassword = async () => {
-    // abrir modal en lugar de usar prompt
-    if (!session?.accessToken) return
-    setShowChangeModal(true)
-  }
-
-  const [showChangeModal, setShowChangeModal] = useState(false)
-  const [newPasswordInput, setNewPasswordInput] = useState("")
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState("")
-  const [changingPassword, setChangingPassword] = useState(false)
-  const [showResendModal, setShowResendModal] = useState(false)
-  const [resendEmail, setResendEmail] = useState("")
-  const [resendingPassword, setResendingPassword] = useState(false)
-  const [resendCooldown, setResendCooldown] = useState(0)
-  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
-
   const handleLogout = () => {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("uleam-session")
     }
     setSession(null)
+    setGeneratedCodigoDocumento(null)
+    setPppUploadHistory([])
     setCurrentScreen("auth")
     setIsAuthTab("login")
     loginForm.reset(defaultLoginValues)
@@ -392,70 +410,6 @@ export default function HomePage() {
     }
   }
 
-  const handleResendPassword = async () => {
-    if (!resendEmail.trim()) {
-      setNotice({ kind: "error", title: "Campo requerido", description: "Ingresa tu correo institucional." })
-      return
-    }
-
-    try {
-      setResendingPassword(true)
-      await resendTemporaryPassword(resendEmail.trim().toLowerCase())
-
-      setNotice({
-        kind: "success",
-        title: "Contraseña reenviada",
-        description: "Se ha enviado una nueva contraseña temporal a tu correo institucional.",
-      })
-
-      // Iniciar cooldown de 5 minutos
-      setResendCooldown(300)
-      setResendEmail("")
-      setShowResendModal(false)
-
-      // Decremento del contador cada segundo
-      const interval = setInterval(() => {
-        setResendCooldown((prev) => {
-          if (prev <= 1) {
-            clearInterval(interval)
-            return 0
-          }
-          return prev - 1
-        })
-      }, 1000)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo reenviar la contraseña"
-      setNotice({ kind: "error", title: "Error al reenviar", description: message })
-    } finally {
-      setResendingPassword(false)
-    }
-  }
-
-  const handleDownloadTemplate = async (templateName: string) => {
-    if (!session?.accessToken) {
-      setNotice({ kind: "error", title: "Error", description: "Debes iniciar sesión primero" })
-      return
-    }
-
-    try {
-      setDownloadingTemplate(true)
-      await downloadTemplateWithData(templateName, session.accessToken)
-      setNotice({
-        kind: "success",
-        title: "Descargado",
-        description: `El formato ${templateName} se ha descargado con tus datos pre-llenados.`,
-      })
-    } catch (error) {
-      setNotice({
-        kind: "error",
-        title: "Error al descargar",
-        description: error instanceof Error ? error.message : "No se pudo descargar el formato",
-      })
-    } finally {
-      setDownloadingTemplate(false)
-    }
-  }
-
   const handleGenerateSelectedFormat = async () => {
     if (!session?.accessToken || !selectedFormato) return
 
@@ -474,21 +428,45 @@ export default function HomePage() {
       const url = window.URL.createObjectURL(result.blob)
       const link = document.createElement("a")
       const fecha = new Date().toISOString().slice(0, 10)
+      const generatedFileName = `${selectedFormato}-${session.cedula || "usuario"}-${fecha}.pdf`
+      const codigoDocumentoGenerado = result.codigoDocumento
+      if (!codigoDocumentoGenerado) {
+        throw new Error("No se pudo obtener el código del documento generado.")
+      }
       link.href = url
-      link.download = `${selectedFormato}-${session.cedula || "usuario"}-${fecha}.pdf`
+      link.download = generatedFileName
       document.body.appendChild(link)
       link.click()
       link.remove()
       window.URL.revokeObjectURL(url)
 
-      setGeneratedCodigoDocumento(result.codigoDocumento)
+      setDownloadPopup({
+        fileName: generatedFileName,
+        codigoDocumento: codigoDocumentoGenerado,
+      })
+
+      setGeneratedCodigoDocumento(codigoDocumentoGenerado)
+      saveStoredGeneratedCodigoDocumento(session.email, codigoDocumentoGenerado)
       setGeneratedPppStatus("pendiente")
       setLastPppReview(null)
+
+      if (codigoDocumentoGenerado) {
+        const generatedHistoryItem: PppDocumentRegistryItem = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          createdAt: new Date().toISOString(),
+          fileName: `${selectedFormato}-${session.cedula || "usuario"}-${fecha}.pdf`,
+          codigoDocumento: codigoDocumentoGenerado,
+          status: "generado",
+          reason: "PDF generado, pendiente de subida",
+          lastUpdatedAt: new Date().toISOString(),
+        }
+        setPppUploadHistory(upsertPppDocumentRegistryItem(session.email, generatedHistoryItem))
+      }
 
       setNotice({
         kind: "success",
         title: "PDF generado",
-        description: `Código: ${result.codigoDocumento}`,
+        description: `Código: ${codigoDocumentoGenerado}`,
       })
     } catch (error) {
       setNotice({
@@ -502,16 +480,47 @@ export default function HomePage() {
   }
 
   const handleChooseScannedPdf = () => {
-    if (!generatedCodigoDocumento) {
-      setNotice({
-        kind: "warning",
-        title: "Falta el código del documento",
-        description: "Primero genera el PDF para obtener el código de revisión.",
-      })
-      return
-    }
-    if (uploadingPdf) return
+    if (!generatedCodigoDocumento || uploadingPdf) return
     scannedPdfInputRef.current?.click()
+  }
+
+  const handleClearHistory = () => {
+    if (!session?.email) return
+    savePppDocumentRegistry(session.email, [])
+    setPppUploadHistory([])
+    setNotice({
+      kind: "info",
+      title: "Historial limpiado",
+      description: "Se eliminaron los registros visibles del historial.",
+    })
+  }
+
+  const handleOpenHistoryDetails = (item: PppDocumentRegistryItem) => {
+    setHistoryDetailItem(item)
+  }
+
+  const handleCancelHistoryItem = (item: PppDocumentRegistryItem) => {
+    if (!session?.email || item.status !== "en_revision") return
+
+    const updatedItem: PppDocumentRegistryItem = {
+      ...item,
+      status: "generado",
+      reason: "Solicitud cancelada. Puedes subir el PDF nuevamente.",
+      details: undefined,
+      uploadedAt: undefined,
+      lastUpdatedAt: new Date().toISOString(),
+    }
+
+    setPppUploadHistory(upsertPppDocumentRegistryItem(session.email, updatedItem))
+    if (generatedCodigoDocumento === item.codigoDocumento) {
+      setGeneratedPppStatus(null)
+      setLastPppReview(null)
+    }
+    setNotice({
+      kind: "warning",
+      title: "Solicitud cancelada",
+      description: "El documento volvió a estado generado y puede subirse otra vez.",
+    })
   }
 
   const handleScannedPdfSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -534,20 +543,18 @@ export default function HomePage() {
       const normalizedStatus: PppReviewState = response.estado === "en_revision" ? "en_revision" : response.estado === "aprobado" ? "aprobado" : response.estado.startsWith("rechazado") ? "rechazado" : "pendiente"
       setGeneratedPppStatus(normalizedStatus)
       setLastPppReview({ reason: response.reason || response.message, details: response.details })
-      setPppUploadHistory((previousHistory) => {
-        const uploadedItem: PppUploadHistoryItem = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          createdAt: new Date().toISOString(),
-          fileName: file.name,
-          codigoDocumento: generatedCodigoDocumento,
-          status: normalizedStatus,
-          reason: response.reason || response.message,
-          details: response.details,
-        }
-        const nextHistory: PppUploadHistoryItem[] = [uploadedItem, ...previousHistory].slice(0, 6)
-        savePppUploadHistory(generatedCodigoDocumento, nextHistory)
-        return nextHistory
-      })
+      const uploadedItem: PppDocumentRegistryItem = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: new Date().toISOString(),
+        fileName: file.name,
+        codigoDocumento: generatedCodigoDocumento,
+        status: normalizedStatus,
+        reason: response.reason || response.message,
+        details: response.details,
+        uploadedAt: new Date().toISOString(),
+        lastUpdatedAt: new Date().toISOString(),
+      }
+      setPppUploadHistory(upsertPppDocumentRegistryItem(session.email, uploadedItem))
       setNotice({
         kind: normalizedStatus === "rechazado" ? "error" : "success",
         title: normalizedStatus === "rechazado" ? "PDF rechazado" : "PDF recibido",
@@ -557,19 +564,21 @@ export default function HomePage() {
       setGeneratedPppStatus("rechazado")
       const reason = error instanceof Error ? error.message : "No se pudo subir el PDF"
       setLastPppReview({ reason })
-      setPppUploadHistory((previousHistory) => {
-        const rejectedItem: PppUploadHistoryItem = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          createdAt: new Date().toISOString(),
-          fileName: file.name,
-          codigoDocumento: generatedCodigoDocumento,
-          status: "rechazado",
-          reason,
-        }
-        const nextHistory: PppUploadHistoryItem[] = [rejectedItem, ...previousHistory].slice(0, 6)
-        savePppUploadHistory(generatedCodigoDocumento, nextHistory)
-        return nextHistory
-      })
+      const rejectedItem: PppUploadHistoryItem = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: new Date().toISOString(),
+        fileName: file.name,
+        codigoDocumento: generatedCodigoDocumento,
+        status: "rechazado",
+        reason,
+      }
+      setPppUploadHistory(
+        upsertPppDocumentRegistryItem(session.email, {
+          ...rejectedItem,
+          uploadedAt: new Date().toISOString(),
+          lastUpdatedAt: new Date().toISOString(),
+        }),
+      )
       setNotice({
         kind: "error",
         title: "No se pudo subir el PDF",
@@ -594,9 +603,29 @@ export default function HomePage() {
     rechazado: "bg-red-100 text-red-800",
   }
 
+  const pppHistoryStatusLabel: Record<PppUploadHistoryStatus, string> = {
+    generado: "GENERADO",
+    pendiente: "PENDIENTE",
+    en_revision: "EN REVISIÓN",
+    aprobado: "APROBADO",
+    rechazado: "RECHAZADO",
+  }
+
+  const pppHistoryStatusClassName: Record<PppUploadHistoryStatus, string> = {
+    generado: "bg-slate-100 text-slate-700",
+    pendiente: "bg-yellow-100 text-yellow-800",
+    en_revision: "bg-blue-100 text-blue-800",
+    aprobado: "bg-green-100 text-green-800",
+    rechazado: "bg-red-100 text-red-800",
+  }
+
+  const canViewHistoryDetails = (item: PppDocumentRegistryItem) => item.status !== "generado"
+
+  const canCancelHistoryItem = (item: PppDocumentRegistryItem) => item.status === "en_revision"
+
   const Header = () => (
     <header className="border-b border-slate-200 bg-white shadow-sm">
-      <div className="flex w-full items-center justify-between px-4 py-4 sm:px-6">
+      <div className="mx-2 flex items-center justify-between px-0 py-4">
         <button
           onClick={() => {
             setCurrentScreen("dashboard")
@@ -674,11 +703,12 @@ export default function HomePage() {
 
             <CardContent>
               {isAuthTab === "login" ? (
-                <form onSubmit={loginForm.handleSubmit(handleLogin)} className="space-y-4">
+                <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="login_correo">Correo institucional</Label>
                     <Input
                       id="login_correo"
+                      autoComplete="off"
                       placeholder="e1234567890@live.uleam.edu.ec"
                       {...loginForm.register("correo_institucional")}
                     />
@@ -692,6 +722,7 @@ export default function HomePage() {
                     <Input
                       id="password"
                       type="password"
+                      autoComplete="new-password"
                       placeholder="Ingresa tu contraseña"
                       {...loginForm.register("password")}
                     />
@@ -700,7 +731,7 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <Button type="submit" className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
+                  <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
                     <LogIn className="h-4 w-4" />
                     Iniciar sesión
                   </Button>
@@ -712,14 +743,15 @@ export default function HomePage() {
                   >
                     ¿No tienes cuenta? Regístrate aquí
                   </button>
-                </form>
+                </div>
               ) : (
-                <form onSubmit={registerForm.handleSubmit(handleRegister)} className="space-y-4">
+                <div className="space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="nombres">Nombres</Label>
                       <Input
                         id="nombres"
+                        autoComplete="off"
                         placeholder="Juan Carlos"
                         {...registerForm.register("nombres")}
                       />
@@ -731,6 +763,7 @@ export default function HomePage() {
                       <Label htmlFor="apellidos">Apellidos</Label>
                       <Input
                         id="apellidos"
+                        autoComplete="off"
                         placeholder="González López"
                         {...registerForm.register("apellidos")}
                       />
@@ -744,6 +777,7 @@ export default function HomePage() {
                     <Label htmlFor="correo_institucional">Correo institucional</Label>
                     <Input
                       id="correo_institucional"
+                      autoComplete="off"
                       placeholder="e1234567890@live.uleam.edu.ec"
                       {...registerForm.register("correo_institucional")}
                     />
@@ -752,7 +786,7 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  <Button type="submit" className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
+                  <Button type="button" onClick={registerForm.handleSubmit(handleRegister)} className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
                     <UserPlus className="h-4 w-4" />
                     Registrarse
                   </Button>
@@ -764,32 +798,32 @@ export default function HomePage() {
                   >
                     ¿Ya tienes cuenta? Inicia sesión
                   </button>
-                </form>
+                </div>
               )}
             </CardContent>
           </Card>
         </div>
 
         {notice && (
-          <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+          <div className="fixed right-4 top-4 z-50 w-full max-w-sm">
             <div
               className={
                 notice.kind === "error"
-                  ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-red-300 bg-red-50 p-4 shadow-2xl"
+                  ? "rounded-lg border border-red-300 bg-red-50 p-3 shadow-sm"
                   : notice.kind === "warning"
-                    ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-2xl"
-                    : "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-2xl"
+                    ? "rounded-lg border border-amber-300 bg-amber-50 p-3 shadow-sm"
+                    : "rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm"
               }
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-2">
                 {notice.kind === "error" ? (
-                  <CircleAlert className="mt-0.5 h-5 w-5 text-red-600" />
+                  <CircleAlert className="mt-0.5 h-4 w-4 text-red-600" />
                 ) : (
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{notice.title}</p>
-                  <p className="text-sm text-slate-700">{notice.description}</p>
+                  <p className="text-xs text-slate-600">{notice.description}</p>
                 </div>
               </div>
             </div>
@@ -804,9 +838,9 @@ export default function HomePage() {
       <main className="min-h-screen bg-slate-50">
         <Header />
 
-        <div className="w-full px-4 py-4 sm:px-6">
+        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold text-slate-900">Bienvenido, {session?.nombreCompleto || "usuario"}</h1>
+            <h1 className="text-3xl font-bold text-slate-900">Panel de estudiante</h1>
             <p className="mt-2 text-slate-600">Elige qué deseas hacer con tus formatos</p>
           </div>
 
@@ -855,25 +889,25 @@ export default function HomePage() {
         </div>
 
         {notice && (
-          <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+          <div className="fixed right-4 top-4 z-50 w-full max-w-sm">
             <div
               className={
                 notice.kind === "error"
-                  ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-red-300 bg-red-50 p-4 shadow-2xl"
+                  ? "rounded-lg border border-red-300 bg-red-50 p-3 shadow-sm"
                   : notice.kind === "warning"
-                    ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-2xl"
-                    : "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-2xl"
+                    ? "rounded-lg border border-amber-300 bg-amber-50 p-3 shadow-sm"
+                    : "rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm"
               }
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-2">
                 {notice.kind === "error" ? (
-                  <CircleAlert className="mt-0.5 h-5 w-5 text-red-600" />
+                  <CircleAlert className="mt-0.5 h-4 w-4 text-red-600" />
                 ) : (
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{notice.title}</p>
-                  <p className="text-sm text-slate-700">{notice.description}</p>
+                  <p className="text-xs text-slate-600">{notice.description}</p>
                 </div>
               </div>
             </div>
@@ -892,7 +926,7 @@ export default function HomePage() {
       <main className="min-h-screen bg-slate-50">
         <Header />
 
-        <div className="w-full px-4 py-4 sm:px-6">
+        <div className="mx-5 py-8">
           <div className="mb-8">
             <h1 className="text-3xl font-bold text-slate-900">Generar PDF</h1>
             <p className="mt-2 text-slate-600">Selecciona un formato y completa los datos</p>
@@ -1001,26 +1035,15 @@ export default function HomePage() {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-3">
-                    <Button onClick={handleChangePassword} className="gap-2">
-                      <KeyRound className="h-4 w-4" />
-                      Cambiar contraseña
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => handleDownloadTemplate('PAT-04-F-002-Propuesta.html')}
-                      disabled={downloadingTemplate}
-                      className="gap-2"
-                    >
-                      <FileText className="h-4 w-4" />
-                      {downloadingTemplate ? "Descargando..." : "Descargar Propuesta PAT-04"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={handleLogout}
-                    >
-                      Cerrar sesión
-                    </Button>
+                  <div className="space-y-2">
+                    <Label>Celular (opcional)</Label>
+                    <Input
+                      placeholder="0999999999"
+                      value={formatoForm.celular}
+                      onChange={(e) =>
+                        setFormatoForm((prev) => ({ ...prev, celular: e.target.value }))
+                      }
+                    />
                   </div>
 
                   <div className="space-y-2">
@@ -1045,152 +1068,48 @@ export default function HomePage() {
                   </Button>
                 </CardContent>
               </Card>
-            ) : (
-              <div className="space-y-4">
-                <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "register" | "login")} className="space-y-4">
-                  <TabsList className="grid w-full grid-cols-2 border border-slate-200 bg-white">
-                  <TabsTrigger value="register" className="gap-2">
-                    <UserPlus className="h-4 w-4" />
-                    Registro
-                  </TabsTrigger>
-                  <TabsTrigger value="login" className="gap-2">
-                    <LogIn className="h-4 w-4" />
-                    Inicio de sesión
-                  </TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="register">
-                  <Card className="border-slate-200 bg-white shadow-sm">
-                    <CardHeader>
-                      <CardTitle className="text-2xl">Registro</CardTitle>
-                      <CardDescription>
-                        Ingresa tus datos institucionales.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <form onSubmit={registerForm.handleSubmit(handleRegister)} className="space-y-4">
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <div className="space-y-2">
-                            <Label htmlFor="nombres">Nombres</Label>
-                            <Input id="nombres" placeholder="Ej: Juan Carlos" {...registerForm.register("nombres")} />
-                            {registerForm.formState.errors.nombres && (
-                              <p className="text-sm text-destructive">{registerForm.formState.errors.nombres.message}</p>
-                            )}
-                          </div>
-                          <div className="space-y-2">
-                            <Label htmlFor="apellidos">Apellidos</Label>
-                            <Input id="apellidos" placeholder="Ej: González López" {...registerForm.register("apellidos")} />
-                            {registerForm.formState.errors.apellidos && (
-                              <p className="text-sm text-destructive">{registerForm.formState.errors.apellidos.message}</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <Label htmlFor="correo_institucional">Correo institucional</Label>
-                          <Input id="correo_institucional" placeholder="e1234567890@live.uleam.edu.ec" {...registerForm.register("correo_institucional")} />
-                          {registerForm.formState.errors.correo_institucional && (
-                            <p className="text-sm text-destructive">{registerForm.formState.errors.correo_institucional.message}</p>
-                          )}
-                        </div>
-
-
-
-                        <Button type="submit" className="w-full gap-2">
-                          <UserPlus className="h-4 w-4" />
-                          Registrar usuario
-                        </Button>
-                      </form>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="login">
-                  <Card className="border-slate-200 bg-white shadow-sm">
-                    <CardHeader>
-                      <CardTitle className="text-2xl">Iniciar sesión</CardTitle>
-                      <CardDescription>
-                        Usa el correo institucional y la contraseña temporal que recibiste por correo.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <form onSubmit={loginForm.handleSubmit(handleLogin)} className="space-y-4">
-                        <div className="space-y-2">
-                          <Label htmlFor="login_correo">Correo institucional</Label>
-                          <Input id="login_correo" placeholder="e1234567890@live.uleam.edu.ec" {...loginForm.register("correo_institucional")} />
-                          {loginForm.formState.errors.correo_institucional && (
-                            <p className="text-sm text-destructive">{loginForm.formState.errors.correo_institucional.message}</p>
-                          )}
-                        </div>
-
-                        <div className="space-y-2">
-                          <Label htmlFor="password">Contraseña temporal</Label>
-                          <Input id="password" type="password" placeholder="Ingresa tu contraseña temporal" {...loginForm.register("password")} />
-                          {loginForm.formState.errors.password && (
-                            <p className="text-sm text-destructive">{loginForm.formState.errors.password.message}</p>
-                          )}
-                        </div>
-
-                        <Button type="submit" className="w-full gap-2">
-                          <LogIn className="h-4 w-4" />
-                          Iniciar sesión
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="w-full"
-                          onClick={() => {
-                            setShowResendModal(true)
-                            setResendEmail(loginForm.getValues("correo_institucional"))
-                          }}
-                        >
-                          ¿No recibiste la contraseña? Reenviarla
-                        </Button>
-                      </form>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-                </Tabs>
-              </div>
             )}
           </div>
 
-          {generatedCodigoDocumento && (
-            <Card className="mt-6 border-green-200 bg-green-50">
+        </div>
+
+        {downloadPopup && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-4">
+            <Card className="w-full max-w-md border-emerald-200 bg-emerald-50 shadow-2xl">
               <CardContent className="pt-6">
                 <div className="flex items-start gap-3">
-                  <CheckCircle2 className="h-6 w-6 text-green-600 flex-shrink-0 mt-0.5" />
+                  <CheckCircle2 className="mt-0.5 h-6 w-6 flex-shrink-0 text-emerald-600" />
                   <div>
-                    <p className="font-semibold text-green-900">PDF generado correctamente</p>
-                    <p className="text-sm text-green-800 mt-1">Código: {generatedCodigoDocumento}</p>
-                    <p className="text-sm text-green-700 mt-2">Ahora puedes ir a "Subir PDF" para cargar tu documento escaneado.</p>
+                    <p className="font-semibold text-emerald-900">PDF descargándose</p>
+                    <p className="mt-1 text-sm text-emerald-800">Código: {downloadPopup.codigoDocumento}</p>
+                    <p className="mt-2 text-sm text-emerald-700">{downloadPopup.fileName}</p>
                   </div>
                 </div>
               </CardContent>
             </Card>
-          )}
-        </div>
+          </div>
+        )}
 
         {notice && (
-          <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+          <div className="fixed right-4 top-4 z-50 w-full max-w-sm">
             <div
               className={
                 notice.kind === "error"
-                  ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-red-300 bg-red-50 p-4 shadow-2xl"
+                  ? "rounded-lg border border-red-300 bg-red-50 p-3 shadow-sm"
                   : notice.kind === "warning"
-                    ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-2xl"
-                    : "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-2xl"
+                    ? "rounded-lg border border-amber-300 bg-amber-50 p-3 shadow-sm"
+                    : "rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm"
               }
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-2">
                 {notice.kind === "error" ? (
-                  <CircleAlert className="mt-0.5 h-5 w-5 text-red-600" />
+                  <CircleAlert className="mt-0.5 h-4 w-4 text-red-600" />
                 ) : (
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{notice.title}</p>
-                  <p className="text-sm text-slate-700">{notice.description}</p>
+                  <p className="text-xs text-slate-600">{notice.description}</p>
                 </div>
               </div>
             </div>
@@ -1205,7 +1124,7 @@ export default function HomePage() {
       <main className="min-h-screen bg-slate-50">
         <Header />
 
-        <div className="w-full px-4 py-4 sm:px-6">
+        <div className="mx-5 py-8">
           <div className="mb-8">
             <h1 className="text-3xl font-bold text-slate-900">Subir PDF</h1>
             <p className="mt-2 text-slate-600">Carga tu documento escaneado para revisión</p>
@@ -1284,7 +1203,12 @@ export default function HomePage() {
 
             <Card className="border-slate-200 bg-white shadow-sm">
               <CardHeader>
-                <CardTitle>Historial</CardTitle>
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle>Historial</CardTitle>
+                  <Button variant="outline" size="sm" onClick={handleClearHistory} disabled={pppUploadHistory.length === 0}>
+                    Limpiar historial
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent className="space-y-3 max-h-[600px] overflow-y-auto">
                 {pppUploadHistory.length === 0 ? (
@@ -1293,15 +1217,28 @@ export default function HomePage() {
                   pppUploadHistory.map((item) => (
                     <div key={item.id} className="rounded-lg border border-slate-200 p-3">
                       <div className="flex items-start justify-between gap-2 mb-2">
-                        <p className="text-sm font-medium text-slate-900 break-all">{item.fileName}</p>
-                        <Badge className={pppStatusClassName[item.status]}>
-                          {pppStatusLabel[item.status]}
-                        </Badge>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 break-all">{item.fileName}</p>
+                          <p className="mt-1 text-xs text-slate-500 break-all">{item.codigoDocumento}</p>
+                        </div>
+                        <Badge className={pppHistoryStatusClassName[item.status]}>{pppHistoryStatusLabel[item.status]}</Badge>
                       </div>
                       <p className="text-xs text-slate-600">{item.reason}</p>
                       <p className="text-xs text-slate-500 mt-2">
                         {new Date(item.createdAt).toLocaleString("es-EC")}
                       </p>
+                      {canViewHistoryDetails(item) && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" onClick={() => handleOpenHistoryDetails(item)}>
+                            Ver detalles del documento
+                          </Button>
+                          {canCancelHistoryItem(item) && (
+                            <Button variant="outline" size="sm" onClick={() => handleCancelHistoryItem(item)}>
+                              Cancelar solicitud
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -1309,84 +1246,83 @@ export default function HomePage() {
             </Card>
           </div>
         </div>
-      )}
-      {showResendModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md p-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Reenviar contraseña temporal</CardTitle>
-                <CardDescription>Te enviaremos una nueva contraseña temporal al correo institucional.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="resend_email">Correo institucional</Label>
-                    <Input
-                      id="resend_email"
-                      placeholder="e1234567890@live.uleam.edu.ec"
-                      value={resendEmail}
-                      onChange={(e) => setResendEmail(e.target.value)}
-                      disabled={resendCooldown > 0}
-                    />
-                  </div>
-
-                  {resendCooldown > 0 && (
-                    <p className="text-sm text-amber-600">
-                      Puedes reenviar en {Math.floor(resendCooldown / 60)}:{String(resendCooldown % 60).padStart(2, "0")}
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setShowResendModal(false)
-                        setResendEmail("")
-                      }}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button
-                      onClick={handleResendPassword}
-                      disabled={resendingPassword || resendCooldown > 0 || !resendEmail.trim()}
-                    >
-                      {resendingPassword ? "Reenviando..." : "Reenviar"}
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      )}
-    </main>
-  )
-}
 
         {notice && (
-          <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+          <div className="fixed right-4 top-4 z-50 w-full max-w-sm">
             <div
               className={
                 notice.kind === "error"
-                  ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-red-300 bg-red-50 p-4 shadow-2xl"
+                  ? "rounded-lg border border-red-300 bg-red-50 p-3 shadow-sm"
                   : notice.kind === "warning"
-                    ? "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-2xl"
-                    : "w-full max-w-md animate-in fade-in slide-in-from-top-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 shadow-2xl"
+                    ? "rounded-lg border border-amber-300 bg-amber-50 p-3 shadow-sm"
+                    : "rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm"
               }
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-2">
                 {notice.kind === "error" ? (
-                  <CircleAlert className="mt-0.5 h-5 w-5 text-red-600" />
+                  <CircleAlert className="mt-0.5 h-4 w-4 text-red-600" />
                 ) : (
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />
                 )}
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{notice.title}</p>
-                  <p className="text-sm text-slate-700">{notice.description}</p>
+                  <p className="text-xs text-slate-600">{notice.description}</p>
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {historyDetailItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+            <Card className="w-full max-w-lg">
+              <CardHeader>
+                <CardTitle>Detalles del documento</CardTitle>
+                <CardDescription>{historyDetailItem.fileName}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Código</p>
+                    <p className="break-all text-sm text-slate-900">{historyDetailItem.codigoDocumento}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Estado</p>
+                    <Badge className={pppHistoryStatusClassName[historyDetailItem.status]}>{pppHistoryStatusLabel[historyDetailItem.status]}</Badge>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Creado</p>
+                    <p className="text-sm text-slate-900">{new Date(historyDetailItem.createdAt).toLocaleString("es-EC")}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Última actualización</p>
+                    <p className="text-sm text-slate-900">{new Date(historyDetailItem.lastUpdatedAt).toLocaleString("es-EC")}</p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium text-slate-500">Motivo / resultado</p>
+                  <p className="text-sm text-slate-900">{historyDetailItem.reason}</p>
+                </div>
+
+                {historyDetailItem.details && Object.keys(historyDetailItem.details).length > 0 && (
+                  <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    {Object.entries(historyDetailItem.details).map(([key, value]) => (
+                      <div key={key} className="flex gap-3 text-xs">
+                        <span className="min-w-[120px] font-medium text-slate-700">{key}</span>
+                        <span className="text-slate-600">{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <Button onClick={() => setHistoryDetailItem(null)} className="bg-slate-900 hover:bg-slate-800">
+                    Cerrar
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
       </main>

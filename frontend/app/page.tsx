@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useRouter } from "next/navigation"
-import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Upload, UserPlus, LogIn, Search } from "lucide-react"
+import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Upload, UserPlus, LogIn, Search, Eye, EyeOff } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -56,6 +56,8 @@ type SessionState = {
   mustChangePassword: boolean
   isStaff?: boolean
   isSuperuser?: boolean
+  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
+  userRole?: "student" | "teacher"
 } | null
 
 type FormatoFormState = {
@@ -211,6 +213,7 @@ export default function HomePage() {
   const [session, setSession] = useState<SessionState>(null)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showChangeModal, setShowChangeModal] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   const [selectedFormato, setSelectedFormato] = useState<FormatoItem["key"] | null>(null)
   const [formatoForm, setFormatoForm] = useState<FormatoFormState>({
@@ -312,6 +315,14 @@ export default function HomePage() {
         password: values.password,
       }
       const response = await loginUser(payload)
+      
+      // Detectar userRole basado en user_type del backend
+      let userRole: "student" | "teacher" = "student"
+      const userType = response.usuario.user_type || "DESCONOCIDO"
+      if (userType === "DOCENTE") {
+        userRole = "teacher"
+      }
+      
       const nextSession: SessionState = {
         accessToken: response.tokens.access,
         access: response.tokens.access,
@@ -323,15 +334,24 @@ export default function HomePage() {
         mustChangePassword: response.must_change_password,
         isStaff: response.usuario.is_staff,
         isSuperuser: response.usuario.is_superuser,
+        userType: userType,
+        userRole: userRole,
       }
       setSession(nextSession)
       if (typeof window !== "undefined") {
         window.localStorage.setItem("uleam-session", JSON.stringify(nextSession))
       }
+      
+      // Redireccionar según el tipo de usuario
       if (response.usuario.is_staff || response.usuario.is_superuser) {
         router.replace("/reviewer")
+      } else if (userRole === "teacher") {
+        router.replace("/teacher-dashboard")
+      } else {
+        // Estudiante - dashboard actual
+        setCurrentScreen("dashboard")
       }
-      setCurrentScreen("dashboard")
+      
       setNotice({
         kind: response.must_change_password ? "warning" : "success",
         title: response.must_change_password ? "Cambia tu contraseña" : "Sesión iniciada",
@@ -719,13 +739,27 @@ export default function HomePage() {
 
                   <div className="space-y-2">
                     <Label htmlFor="password">Contraseña</Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="Ingresa tu contraseña"
-                      {...loginForm.register("password")}
-                    />
+                    <div className="relative">
+                      <Input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="Ingresa tu contraseña"
+                        {...loginForm.register("password")}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            loginForm.handleSubmit(handleLogin)()
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                     {loginForm.formState.errors.password && (
                       <p className="text-xs text-red-600">{loginForm.formState.errors.password.message}</p>
                     )}

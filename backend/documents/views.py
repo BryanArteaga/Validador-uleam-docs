@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from .auth_utils import obtener_periodo_actual, extraer_cedula_de_email
 from .models import Document, GeneratedDocument
+from .models import Document, GeneratedDocument, DocumentRepository
 from .serializers import (
     DocumentValidationRequestSerializer,
     DocumentValidationResponseSerializer,
@@ -25,6 +26,8 @@ from .serializers import (
     PPPScannedUploadSerializer,
     PppReviewDecisionSerializer,
     PppReviewDocumentSerializer,
+    DocumentRepositorySaveSerializer,
+    DocumentRepositoryListSerializer,
 )
 from validators.document_validator import DocumentValidator as SimpleDocumentValidator
 from validators.document_validator import DOCUMENT_STATE_REJECTED
@@ -66,12 +69,21 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """Create document - use mock user if no user provided"""
         from django.contrib.auth.models import User
-        
-        # Use first user or create mock user
-        user = User.objects.first()
+
+        # Prefer the authenticated user from the request when available
+        user = None
+        try:
+            if hasattr(self, 'request') and getattr(self.request, 'user', None) and self.request.user.is_authenticated:
+                user = self.request.user
+        except Exception:
+            user = None
+
+        # Fallback to first user or create mock user when unauthenticated
         if not user:
-            user, _ = User.objects.get_or_create(username='mockuser')
-        
+            user = User.objects.first()
+            if not user:
+                user, _ = User.objects.get_or_create(username='mockuser')
+
         # Save the document first
         document = serializer.save(usuario=user)
         
@@ -214,6 +226,51 @@ class DocumentViewSet(viewsets.ModelViewSet):
             
             document.fecha_validacion = timezone.now()
             document.save()
+            # --- Auto-save approved documents into institutional repository ---
+            try:
+                if document.estado == 'aprobado':
+                    # Avoid duplicate entries for same user and filename
+                    existing = DocumentRepository.objects.filter(usuario=document.usuario, nombre_documento=document.archivo.name).first()
+                    if not existing:
+                        # determine tipo_documento: prefer explicit plantilla_nombre (frontend-provided category)
+                        detected = (document.plantilla_nombre or '')
+                        # if plantilla_nombre not provided, fallback to detected type (digital/escaneado) or template metadata
+                        if not detected:
+                            detected = getattr(document, '_detected_type', '') or ''
+                            if not detected and getattr(document, 'plantilla_template', None):
+                                detected = getattr(document.plantilla_template, 'tipo_documento', '') or ''
+
+                        # normalize detected to match choice keys (e.g., 'Calendario de Actividades' -> 'calendario_actividades')
+                        detected_norm = str(detected).strip().lower().replace(' ', '_')
+                        # remove any non-alphanumeric/underscore characters
+                        import re
+                        detected_norm = re.sub(r'[^a-z0-9_]', '', detected_norm)
+
+                        allowed = set(dict(DocumentRepository.TIPO_DOCUMENTO_CHOICES).keys())
+                        tipo_doc = detected_norm if detected_norm in allowed else 'memorando'
+
+                        # try to extract signature/stamp/logo info from elemento_status
+                        elem = document.elemento_status or {}
+                        firmas = int(elem.get('firmas_detectadas', elem.get('firmas', 0) or 0)) if isinstance(elem, dict) else 0
+                        sellos = int(elem.get('sellos_detectados', elem.get('sellos', 0) or 0)) if isinstance(elem, dict) else 0
+                        logo = bool(elem.get('logo_detectado', elem.get('logo', False))) if isinstance(elem, dict) else False
+                        fecha = bool(elem.get('fecha_detectada', elem.get('fecha', False))) if isinstance(elem, dict) else False
+
+                        DocumentRepository.objects.create(
+                            usuario=document.usuario,
+                            nombre_documento=document.archivo.name,
+                            tipo_documento=tipo_doc,
+                            estado_validacion='aprobado',
+                            errores_validacion=[],
+                            fecha_validacion=document.fecha_validacion,
+                            firmas_detectadas=firmas,
+                            sellos_detectados=sellos,
+                            logo_detectado=logo,
+                            fecha_detectada=fecha,
+                        )
+            except Exception:
+                # never break validation flow due to repository save issues
+                logger.exception('Error guardando en DocumentRepository tras validacion')
             
         except Exception as e:
             document.estado = 'rechazado'
@@ -600,6 +657,7 @@ class ValidateDocumentView(APIView):
             )
 
         try:
+            logger.debug('validate-document payload: %s', serializer.validated_data)
             validator = SimpleDocumentValidator()
             result = validator.validate_document(serializer.validated_data)
 
@@ -616,3 +674,52 @@ class ValidateDocumentView(APIView):
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class RepositorySaveDocumentView(APIView):
+    """Guardar metadata de documento validado en el repositorio institucional (simulado)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = DocumentRepositorySaveSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({'success': False, 'message': 'Payload inválido', 'errors': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+
+        try:
+            repo = DocumentRepository.objects.create(
+                usuario=request.user,
+                nombre_documento=data.get('nombre_documento'),
+                tipo_documento=data.get('tipo_documento'),
+                estado_validacion=data.get('estado_validacion', 'pendiente'),
+                firmas_detectadas=data.get('firmas_detectadas', 0),
+                sellos_detectados=data.get('sellos_detectados', 0),
+                logo_detectado=data.get('logo_detectado', False),
+                fecha_detectada=data.get('fecha_detectada', False),
+                errores_validacion=data.get('errores_validacion', []),
+                fecha_validacion=timezone.now() if data.get('estado_validacion') and data.get('estado_validacion') != 'pendiente' else None,
+            )
+
+            # repo.save() generará la ruta_repositorio automáticamente si está vacía
+
+            return Response({'success': True, 'message': 'Documento guardado correctamente', 'ruta': repo.ruta_repositorio}, status=status.HTTP_201_CREATED)
+        except Exception as exc:
+            logger.exception('Error guardando documento en repositorio: %s', str(exc))
+            return Response({'success': False, 'message': 'Error al guardar documento', 'detail': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class RepositoryListDocumentsView(APIView):
+    """Listar documentos del repositorio para el usuario autenticado."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        try:
+            queryset = DocumentRepository.objects.filter(usuario=request.user).order_by('-fecha_subida')
+            serializer = DocumentRepositoryListSerializer(queryset, many=True)
+            return Response({'success': True, 'total': queryset.count(), 'documentos': serializer.data}, status=status.HTTP_200_OK)
+        except Exception as exc:
+            logger.exception('Error listando documentos en repositorio: %s', str(exc))
+            return Response({'success': False, 'message': 'Error listando documentos', 'detail': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

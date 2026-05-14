@@ -150,3 +150,30 @@ export interface PppReviewDecisionResponse {
   estado: string
   motivo_rechazo?: string
 }
+
+export type DocumentoInstitucionalType = "memorando" | "horario_docente"
+
+export interface InstitucionalValidationRequest {
+  tipo_documento: DocumentoInstitucionalType
+  firmas_detectadas: number
+  sellos_detectados: number
+  logo_detectado: boolean
+  fecha_detectada: boolean
+}
+
+export interface InstitucionalValidationResponse {
+  estado: "APROBADO" | "RECHAZADO"
+  errores: string[]
+}
+
+export interface InstitucionalDocumentRecord {
+  id: string
+  tipo: DocumentoInstitucionalType
+  firmas: number
+  sellos: number
+  logo: boolean
+  fecha: boolean
+  estado: "APROBADO" | "RECHAZADO"
+  errores?: string[]
+  timestamp: string
+}

@@ -3,6 +3,7 @@ Views for documents app
 """
 from datetime import date
 from io import BytesIO
+import logging
 import os
 
 from django.http import HttpResponse
@@ -17,13 +18,20 @@ from rest_framework.views import APIView
 from .auth_utils import obtener_periodo_actual, extraer_cedula_de_email
 from .models import Document, GeneratedDocument
 from .serializers import (
+    DocumentValidationRequestSerializer,
+    DocumentValidationResponseSerializer,
     DocumentSerializer,
     FormatGenerationSerializer,
     PPPScannedUploadSerializer,
     PppReviewDecisionSerializer,
     PppReviewDocumentSerializer,
 )
+from validators.document_validator import DocumentValidator as SimpleDocumentValidator
+from validators.document_validator import DOCUMENT_STATE_REJECTED
 from .validators import DocumentValidator
+
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
@@ -353,9 +361,22 @@ class UploadScannedPppPdfView(APIView):
         codigo_documento = serializer.validated_data['codigo_documento']
         pdf_escaneado = serializer.validated_data['pdf_escaneado']
 
+        logger.info(
+            "Upload PPP recibido: user=%s codigo=%s archivo=%s tamano=%s",
+            getattr(request.user, 'username', None),
+            codigo_documento,
+            getattr(pdf_escaneado, 'name', None),
+            getattr(pdf_escaneado, 'size', None),
+        )
+
         try:
             documento = GeneratedDocument.objects.get(codigo=codigo_documento, usuario=request.user)
         except GeneratedDocument.DoesNotExist:
+            logger.warning(
+                "Upload PPP sin documento generado: user=%s codigo=%s",
+                getattr(request.user, 'username', None),
+                codigo_documento,
+            )
             return Response({'detail': 'No se encontró el documento generado para este código.'}, status=status.HTTP_404_NOT_FOUND)
 
         from django.core.files.base import ContentFile
@@ -411,6 +432,13 @@ class UploadScannedPppPdfView(APIView):
             documento.motivo_rechazo = ''
             documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
 
+            logger.info(
+                "Upload PPP validado: codigo=%s estado=%s archivo=%s",
+                documento.codigo,
+                documento.estado,
+                getattr(pdf_escaneado, 'name', None),
+            )
+
             return Response({
                 'message': 'PDF recibido correctamente. Queda en revisión.',
                 'codigo_documento': documento.codigo,
@@ -424,6 +452,13 @@ class UploadScannedPppPdfView(APIView):
             documento.estado = 'rechazado_calidad'
         documento.motivo_rechazo = reason
         documento.save(update_fields=['pdf_escaneado', 'fecha_escaneado', 'fecha_revision', 'estado', 'motivo_rechazo'])
+
+        logger.info(
+            "Upload PPP rechazado: codigo=%s estado=%s motivo=%s",
+            documento.codigo,
+            documento.estado,
+            reason,
+        )
 
         return Response({
             'message': reason,
@@ -543,3 +578,41 @@ class PppReviewQueueView(APIView):
             }, status=status.HTTP_200_OK)
         except Exception as exc:
             return Response({'detail': f'No se pudo completar la revisión: {str(exc)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class ValidateDocumentView(APIView):
+    """Endpoint simple para validar datos documentales extraídos (sin OCR)."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = DocumentValidationRequestSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            logger.warning('Payload inválido para validate-document: %s', serializer.errors)
+            return Response(
+                {
+                    'estado': DOCUMENT_STATE_REJECTED,
+                    'errores': ['Payload inválido'],
+                    'detalle': serializer.errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            validator = SimpleDocumentValidator()
+            result = validator.validate_document(serializer.validated_data)
+
+            response_serializer = DocumentValidationResponseSerializer(data=result)
+            response_serializer.is_valid(raise_exception=True)
+
+            return Response(response_serializer.data, status=status.HTTP_200_OK)
+        except Exception as exc:
+            logger.exception('Error interno en validate-document: %s', str(exc))
+            return Response(
+                {
+                    'estado': DOCUMENT_STATE_REJECTED,
+                    'errores': ['Error interno de validación'],
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )

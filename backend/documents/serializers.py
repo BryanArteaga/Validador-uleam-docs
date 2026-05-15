@@ -167,6 +167,7 @@ class DocumentValidationRequestSerializer(serializers.Serializer):
     sellos_detectados = serializers.IntegerField(min_value=0)
     logo_detectado = serializers.BooleanField(required=False, default=False)
     fecha_detectada = serializers.BooleanField(required=False, default=False)
+    archivo_path = serializers.CharField(required=False, allow_blank=True)
 
 
 class DocumentValidationResponseSerializer(serializers.Serializer):
@@ -174,3 +175,53 @@ class DocumentValidationResponseSerializer(serializers.Serializer):
 
     estado = serializers.ChoiceField(choices=[DOCUMENT_STATE_APPROVED, DOCUMENT_STATE_REJECTED])
     errores = serializers.ListField(child=serializers.CharField(), default=list)
+
+
+class DocumentRepositorySaveSerializer(serializers.Serializer):
+    """Payload para guardar documento validado en repositorio"""
+
+    nombre_documento = serializers.CharField(max_length=255)
+    tipo_documento = serializers.ChoiceField(choices=[('memorando', 'Memorando'), ('horario_docente', 'Horario Docente'), ('calendario_actividades', 'Calendario Actividades')])
+    estado_validacion = serializers.ChoiceField(choices=[('pendiente', 'Pendiente'), ('aprobado', 'Aprobado'), ('rechazado', 'Rechazado')])
+    firmas_detectadas = serializers.IntegerField(min_value=0, default=0)
+    sellos_detectados = serializers.IntegerField(min_value=0, default=0)
+    logo_detectado = serializers.BooleanField(default=False)
+    fecha_detectada = serializers.BooleanField(default=False)
+    errores_validacion = serializers.ListField(child=serializers.CharField(), default=list)
+
+
+class DocumentRepositoryListSerializer(serializers.Serializer):
+    """Serializer para listar documentos del repositorio"""
+
+    id = serializers.IntegerField()
+    nombre_documento = serializers.CharField(max_length=255)
+    tipo_documento = serializers.CharField(max_length=30)
+    estado_validacion = serializers.CharField(max_length=20)
+    ruta_repositorio = serializers.CharField(max_length=500)
+    firmas_detectadas = serializers.IntegerField()
+    sellos_detectados = serializers.IntegerField()
+    logo_detectado = serializers.BooleanField()
+    fecha_detectada = serializers.BooleanField()
+    errores_validacion = serializers.ListField(child=serializers.CharField())
+    fecha_subida = serializers.DateTimeField()
+    fecha_validacion = serializers.DateTimeField(allow_null=True)
+
+
+class DocumentRepositoryDetailSerializer(serializers.Serializer):
+    """Serializer detallado para DocumentRepository"""
+
+    id = serializers.IntegerField()
+    usuario_id = serializers.IntegerField(source='usuario.id')
+    usuario_nombre = serializers.CharField(source='usuario.get_full_name', default='')
+    nombre_documento = serializers.CharField(max_length=255)
+    tipo_documento = serializers.CharField(max_length=30)
+    estado_validacion = serializers.CharField(max_length=20)
+    ruta_repositorio = serializers.CharField(max_length=500)
+    firmas_detectadas = serializers.IntegerField()
+    sellos_detectados = serializers.IntegerField()
+    logo_detectado = serializers.BooleanField()
+    fecha_detectada = serializers.BooleanField()
+    errores_validacion = serializers.ListField(child=serializers.CharField())
+    fecha_subida = serializers.DateTimeField()
+    fecha_validacion = serializers.DateTimeField(allow_null=True)
+    fecha_modificacion = serializers.DateTimeField()

@@ -17,6 +17,8 @@ import {
   PppReviewQueueResponse,
   UploadScannedPppResponse,
   ValidationDifference,
+  DocumentValidationRequestPayload,
+  DocumentValidationResponsePayload,
 } from "./types"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
@@ -222,9 +224,9 @@ export async function retryValidation(id: string): Promise<Document | null> {
 }
 
 /**
- * Clear all documents from history
+ * Clear all documents from history and repository for the authenticated user
  */
-export async function clearDocumentHistory(): Promise<boolean> {
+export async function clearDocumentHistory(accessToken?: string): Promise<boolean> {
   try {
     const url = `${API_BASE_URL}/documents/clear_history/`
     console.log('[API] Clearing history from:', url)
@@ -233,6 +235,7 @@ export async function clearDocumentHistory(): Promise<boolean> {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
     })
 
@@ -380,6 +383,61 @@ export async function downloadTemplateWithData(
   }
 }
 
+/**
+ * Get repository list for the authenticated user
+ */
+export async function getRepositoryList(accessToken: string) {
+  const url = `${API_BASE_URL.replace('/api','')}/api/repository/list/`;
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+    })
+
+    if (!response.ok) {
+      const text = await response.text()
+      throw new Error(`Failed to fetch repository list: ${response.status} ${text}`)
+    }
+
+    const data = await response.json()
+    // Expect { success: true, total: n, documentos: [...] }
+    return data.documentos || []
+  } catch (error) {
+    console.error('[API] getRepositoryList error', error)
+    return []
+  }
+}
+
+/**
+ * Save validated document metadata into institutional repository (simulado)
+ */
+export async function saveRepository(payload: any, accessToken: string) {
+  const url = `${API_BASE_URL.replace('/api','')}/api/repository/save/`;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    })
+
+    if (!response.ok) {
+      const text = await response.text()
+      throw new Error(`Failed to save repository: ${response.status} ${text}`)
+    }
+
+    return await response.json()
+  } catch (error) {
+    console.error('[API] saveRepository error', error)
+    throw error
+  }
+}
+
 export async function generateFormatPdf(
   payload: GenerateFormatPayload,
   accessToken: string,
@@ -480,4 +538,29 @@ export async function submitPppReviewDecision(
   }
 
   return data as PppReviewDecisionResponse
+}
+
+/**
+ * Validate document using institutional validation module
+ */
+export async function validateDocument(
+  payload: DocumentValidationRequestPayload,
+  accessToken: string,
+): Promise<DocumentValidationResponsePayload> {
+  const response = await fetch(`${API_BASE_URL}/validate-document/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    throw new Error(data?.detail || data?.error || 'No se pudo validar el documento')
+  }
+
+  return data as DocumentValidationResponsePayload
 }

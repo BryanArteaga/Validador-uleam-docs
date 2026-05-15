@@ -6,6 +6,10 @@ import os
 from typing import Dict, List, Tuple, Optional
 from PIL import Image, ImageStat
 import io
+import difflib
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Try to import pytesseract for OCR
 try:
@@ -90,29 +94,57 @@ class DocumentValidator:
             # VALIDACIÓN INTELIGENTE:
             # Primero, validar estructura del documento
             has_content = DocumentValidator._validate_document_structure(image)
-            
-            # Contar elementos encontrados
+
+            # Contar elementos encontrados usando fuzzy matching para tolerar OCR
             elements_found = 0
             elementos_requeridos_clean = {k: v for k, v in elementos_requeridos.items() if not k.startswith('__')}
-            
+
+            # fuzzy parameters
+            fuzzy_cutoff = 0.5
+            detected_keywords_global = []
+
             for element, keywords in elementos_requeridos_clean.items():
-                if any(keyword in text_lower for keyword in keywords):
+                found = False
+                for kw in keywords:
+                    if kw in text_lower:
+                        found = True
+                        detected_keywords_global.append(kw)
+                        break
+                    # fuzzy match against tokenized words
+                    words = re.findall(r"\w+", text_lower)
+                    close = difflib.get_close_matches(kw, words, n=1, cutoff=fuzzy_cutoff)
+                    if close:
+                        found = True
+                        detected_keywords_global.append(kw)
+                        break
+                if found:
                     element_status[element] = True
                     elements_found += 1
                 else:
                     missing_elements.append(element)
+
+            # determine primary keywords for tipo_documento
+            primary_keywords_map = {
+                'memorando': ['memorando', 'asunto'],
+                'horario_docente': ['horario', 'docente'],
+                'calendario_actividades': ['calendario', 'actividades'],
+            }
+            primary_keywords = primary_keywords_map.get(tipo_documento or '', [])
+            primary_found = False
+            for pk in primary_keywords:
+                if pk in text_lower or difflib.get_close_matches(pk, re.findall(r"\w+", text_lower), n=1, cutoff=fuzzy_cutoff):
+                    primary_found = True
+                    break
             
             # === LÓGICA DE DECISIÓN MÁS ESTRICTA ===
             
             # Verificar si faltan elementos CRÍTICOS
             missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status[elem]]
-            
-            # Si falta algún elemento crítico → SIEMPRE RECHAZA
+
+            # Si falta algún elemento crítico → SIEMPRE RECHAZA (excepto codigo para ciertos tipos)
             if missing_critical:
-                # allow skipping 'codigo' as critical for some document types
-                if tipo_documento and tipo_documento in ('memorando', 'horario_docente'):
-                    if 'codigo' in missing_critical:
-                        missing_critical = [m for m in missing_critical if m != 'codigo']
+                if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_critical:
+                    missing_critical = [m for m in missing_critical if m != 'codigo']
                 if missing_critical:
                     return False, missing_elements, element_status
             
@@ -172,7 +204,7 @@ class DocumentValidator:
         try:
             if not PDF2IMAGE_AVAILABLE:
                 # Fallback: check file size and existence
-                return DocumentValidator._validate_pdf_fallback(file_path)
+                return DocumentValidator._validate_pdf_fallback(file_path, tipo_documento)
             
             missing_elements = []
             element_status = {
@@ -199,9 +231,19 @@ class DocumentValidator:
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
             
-            # Validate each required element
+            # Validate each required element using fuzzy matching
+            fuzzy_cutoff = 0.5
             for element, keywords in DocumentValidator.REQUIRED_ELEMENTS.items():
-                if any(keyword in text_lower for keyword in keywords):
+                found = False
+                for kw in keywords:
+                    if kw in text_lower:
+                        found = True
+                        break
+                    close = difflib.get_close_matches(kw, re.findall(r"\w+", text_lower), n=1, cutoff=fuzzy_cutoff)
+                    if close:
+                        found = True
+                        break
+                if found:
                     element_status[element] = True
                 else:
                     missing_elements.append(element)
@@ -234,7 +276,7 @@ class DocumentValidator:
             return DocumentValidator._validate_pdf_fallback(file_path)
     
     @staticmethod
-    def _validate_pdf_fallback(file_path: str) -> Tuple[bool, List[str], Dict[str, bool]]:
+    def _validate_pdf_fallback(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """Fallback validation for PDF when libraries are not available"""
         element_status = {
             'fecha': False,
@@ -252,6 +294,10 @@ class DocumentValidator:
                 element_status['contenido'] = False
             
             missing_elements = [k for k, v in element_status.items() if not v]
+            # If codigo is missing but type allows skipping, remove it
+            if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
+                missing_elements = [m for m in missing_elements if m != 'codigo']
+                element_status['codigo'] = True
             is_valid = len(missing_elements) == 0
             
             return is_valid, missing_elements, element_status
@@ -259,7 +305,7 @@ class DocumentValidator:
             return False, ['Error al validar PDF'], element_status
     
     @staticmethod
-    def validate_image(file_path: str) -> Tuple[bool, List[str], Dict[str, bool]]:
+    def validate_image(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
         Validate an image document for ULEAM requirements
         """
@@ -284,11 +330,7 @@ class DocumentValidator:
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
             
-            # Skip codigo requirement for some document types
-            if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
-                if 'codigo' in missing_elements:
-                    pass
-                element_status['codigo'] = False
+            # Skip codigo requirement for some document types later if needed (handled after fuzzy checks)
             
             # If no text extracted, validate structure at least
             if not text:
@@ -296,9 +338,19 @@ class DocumentValidator:
                 missing_elements = [k for k, v in element_status.items() if not v]
                 return len(missing_elements) == 0, missing_elements, element_status
             
-            # Validate each required element
+            # Validate each required element using fuzzy matching
+            fuzzy_cutoff = 0.5
             for element, keywords in DocumentValidator.REQUIRED_ELEMENTS.items():
-                if any(keyword in text_lower for keyword in keywords):
+                found = False
+                for kw in keywords:
+                    if kw in text_lower:
+                        found = True
+                        break
+                    close = difflib.get_close_matches(kw, re.findall(r"\w+", text_lower), n=1, cutoff=fuzzy_cutoff)
+                    if close:
+                        found = True
+                        break
+                if found:
                     element_status[element] = True
                 else:
                     missing_elements.append(element)
@@ -308,9 +360,11 @@ class DocumentValidator:
             
             # Check for document code
             if not re.search(DocumentValidator.CODE_PATTERN, text):
-                if 'codigo' in missing_elements:
-                    pass
-                element_status['codigo'] = False
+                # Skip codigo for specified types
+                if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
+                    if 'codigo' not in missing_elements:
+                        missing_elements.append('codigo')
+                    element_status['codigo'] = False
             
             is_valid = len(missing_elements) == 0
             

@@ -387,6 +387,10 @@ export default function TeacherDashboardPage() {
       setValidationHistory([])
       setRepositoryDocs([])
       setSavedRuta(null)
+      // Clear local storage cache to avoid stale counts
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('uleam-validation-history')
+      }
       setNotice({
         kind: "success",
         title: "Limpieza completa",

@@ -8,7 +8,9 @@ import os
 
 from django.http import HttpResponse
 from django.core.mail import send_mail
+from django.core.files.storage import default_storage
 from django.utils import timezone
+from django.db import transaction
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -45,19 +47,44 @@ class DocumentViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['delete'])
     def clear_history(self, request):
-        """Delete all documents from history"""
+        """Delete all documents and repository entries for the current user"""
         try:
             # Get current user or mockuser
             from django.contrib.auth.models import User
-            user = User.objects.first()
+            user = None
+            if getattr(request, 'user', None) and request.user.is_authenticated:
+                user = request.user
+            if not user:
+                user = User.objects.first()
             if not user:
                 user, _ = User.objects.get_or_create(username='mockuser')
-            
-            # Delete all documents for this user
-            count, _ = Document.objects.filter(usuario=user).delete()
-            
+
+            def _delete_media_file(file_field):
+                if file_field and getattr(file_field, 'name', ''):
+                    try:
+                        if default_storage.exists(file_field.name):
+                            default_storage.delete(file_field.name)
+                    except Exception:
+                        logger.exception('No se pudo borrar archivo de media: %s', file_field.name)
+
+            with transaction.atomic():
+                documents = list(Document.objects.filter(usuario=user))
+                repositories = list(DocumentRepository.objects.filter(usuario=user))
+
+                for document in documents:
+                    _delete_media_file(document.archivo)
+
+                deleted_documents, _ = Document.objects.filter(usuario=user).delete()
+                deleted_repositories, _ = DocumentRepository.objects.filter(usuario=user).delete()
+
             return Response(
-                {'message': f'Se eliminaron {count} documentos del historial', 'deleted_count': count},
+                {
+                    'message': 'Se eliminaron el historial y el repositorio institucional del usuario',
+                    'deleted_documents': deleted_documents,
+                    'deleted_repositories': deleted_repositories,
+                    'deleted_total': deleted_documents + deleted_repositories,
+                    'user': user.username,
+                },
                 status=status.HTTP_200_OK
             )
         except Exception as e:
@@ -143,15 +170,16 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     template_data['minimo_elementos'] = template.elementos_requeridos['__minimo_elementos__']
                 
                 is_valid, missing_elements, element_status = DocumentValidator.validate_with_template(
-                    file_path, 
-                    template_data
+                    file_path,
+                    template_data,
+                    tipo_documento=(template.tipo_documento if template else None)
                 )
             else:
                 # Fallback: use basic validation by file type
                 file_extension = os.path.splitext(file_path)[1].lower()
                 
                 if file_extension == '.pdf':
-                    is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path)
+                    is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path, tipo_documento=(template.tipo_documento if template else None))
                 elif file_extension in ['.jpg', '.jpeg', '.png', '.gif']:
                     is_valid, missing_elements, element_status = DocumentValidator.validate_image(file_path)
                 else:
@@ -256,9 +284,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
                         logo = bool(elem.get('logo_detectado', elem.get('logo', False))) if isinstance(elem, dict) else False
                         fecha = bool(elem.get('fecha_detectada', elem.get('fecha', False))) if isinstance(elem, dict) else False
 
+                        from pathlib import Path
+
                         DocumentRepository.objects.create(
                             usuario=document.usuario,
-                            nombre_documento=document.archivo.name,
+                            nombre_documento=Path(document.archivo.name).name,
                             tipo_documento=tipo_doc,
                             estado_validacion='aprobado',
                             errores_validacion=[],

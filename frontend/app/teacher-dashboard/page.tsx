@@ -7,8 +7,6 @@ import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Fo
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -18,7 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory } from "@/lib/api"
 import type {
   TipoDocumento,
   DocumentValidationHistoryItem,
@@ -106,6 +104,24 @@ const DOCUMENT_TYPE_DEFAULTS: Record<TipoDocumento, {
   },
 }
 
+const DOCUMENT_TYPE_REQUIREMENTS: Record<TipoDocumento, {
+  firmasRequeridas: number
+  sellosRequeridos: number
+}> = {
+  memorando: {
+    firmasRequeridas: 1,
+    sellosRequeridos: 0,
+  },
+  horario_docente: {
+    firmasRequeridas: 3,
+    sellosRequeridos: 2,
+  },
+  calendario_actividades: {
+    firmasRequeridas: 3,
+    sellosRequeridos: 0,
+  },
+}
+
 export default function TeacherDashboardPage() {
   const router = useRouter()
   const [session, setSession] = useState<SessionState>(null)
@@ -115,10 +131,6 @@ export default function TeacherDashboardPage() {
 
   // Validation form state
   const [selectedDocType, setSelectedDocType] = useState<TipoDocumento>("memorando")
-  const [firmasDetectadas, setFirmasDetectadas] = useState<number>(0)
-  const [sellosDetectados, setSellosDetectados] = useState<number>(0)
-  const [logoDetectado, setLogoDetectado] = useState<boolean>(false)
-  const [fechaDetectada, setFechaDetectada] = useState<boolean>(false)
   const [fileName, setFileName] = useState<string>("")
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -136,14 +148,6 @@ export default function TeacherDashboardPage() {
   // Repository documents fetched from backend (raw shape)
   const [repositoryDocs, setRepositoryDocs] = useState<any[]>([])
   const [selectedFolder, setSelectedFolder] = useState<string>('Memorandos')
-
-  const applyDefaultsForType = (type: TipoDocumento) => {
-    const defaults = DOCUMENT_TYPE_DEFAULTS[type]
-    setFirmasDetectadas(defaults.firmasDetectadas)
-    setSellosDetectados(defaults.sellosDetectados)
-    setLogoDetectado(defaults.logoDetectado)
-    setFechaDetectada(defaults.fechaDetectada)
-  }
 
   useEffect(() => {
     const stored = getStoredSession()
@@ -164,10 +168,6 @@ export default function TeacherDashboardPage() {
       await refreshRepositoryList(stored.accessToken)
     })()
   }, [router])
-
-  useEffect(() => {
-    applyDefaultsForType(selectedDocType)
-  }, [selectedDocType])
 
   const refreshRepositoryList = async (accessToken: string) => {
     try {
@@ -219,6 +219,19 @@ export default function TeacherDashboardPage() {
     return false
   }
 
+  const getCleanDocumentName = (doc: any) => {
+    const rawName = String(doc?.nombre_documento || doc?.fileName || '')
+    return rawName.split('/').pop() || rawName
+  }
+
+  const getFolderLabel = (doc: any) => {
+    const tipo = String(doc?.tipo_documento || '').toLowerCase()
+    if (tipo === 'memorando') return 'Memorandos'
+    if (tipo === 'horario_docente') return 'Horarios Docente'
+    if (tipo === 'calendario_actividades') return 'Calendario de Actividades'
+    return 'Repositorio'
+  }
+
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 4200)
@@ -244,7 +257,6 @@ export default function TeacherDashboardPage() {
     if (file) {
       setSelectedFile(file)
       setFileName(file.name)
-      applyDefaultsForType(selectedDocType)
       setNotice({
         kind: "success",
         title: "Archivo seleccionado",
@@ -309,6 +321,9 @@ export default function TeacherDashboardPage() {
       }
 
       // Add to history
+      const detectedFirmas = (uploaded as any).elementoStatus?.firmas_detectadas ?? validationCounts.firmasDetectadas
+      const detectedSellos = (uploaded as any).elementoStatus?.sellos_detectados ?? validationCounts.sellosDetectados
+
       const newHistoryItem: DocumentValidationHistoryItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         fileName: fileName,
@@ -316,8 +331,8 @@ export default function TeacherDashboardPage() {
         estado: result.estado as "PENDIENTE" | "APROBADO" | "RECHAZADO",
         errores: result.errores,
         fechaValidacion: new Date().toISOString(),
-        firmasDetectadas: firmasDetectadas,
-        sellosDetectados: sellosDetectados,
+        firmasDetectadas: detectedFirmas,
+        sellosDetectados: detectedSellos,
       }
 
       const updatedHistory = [newHistoryItem, ...validationHistory]
@@ -348,16 +363,49 @@ export default function TeacherDashboardPage() {
   const handleResetForm = () => {
     setFileName("")
     setSelectedFile(null)
-    setFirmasDetectadas(0)
-    setSellosDetectados(0)
-    setLogoDetectado(false)
-    setFechaDetectada(false)
     setValidationResult(null)
-    applyDefaultsForType(selectedDocType)
     if (fileInputRef.current) {
       fileInputRef.current.value = ""
     }
   }
+
+  const handleClearAllDocuments = async () => {
+    if (!session?.accessToken) {
+      setNotice({
+        kind: "error",
+        title: "Error de autenticación",
+        description: "Inicia sesión nuevamente",
+      })
+      return
+    }
+
+    const confirmed = window.confirm("¿Seguro que deseas borrar todo el historial y el repositorio institucional de este usuario?")
+    if (!confirmed) return
+
+    const ok = await clearDocumentHistory(session.accessToken)
+    if (ok) {
+      setValidationHistory([])
+      setRepositoryDocs([])
+      setSavedRuta(null)
+      setNotice({
+        kind: "success",
+        title: "Limpieza completa",
+        description: "Se eliminaron el historial y los documentos del repositorio.",
+      })
+      await refreshRepositoryList(session.accessToken)
+    } else {
+      setNotice({
+        kind: "error",
+        title: "No se pudo limpiar",
+        description: "Intenta nuevamente.",
+      })
+    }
+  }
+
+  const validationCounts = DOCUMENT_TYPE_DEFAULTS[selectedDocType]
+  const requirements = DOCUMENT_TYPE_REQUIREMENTS[selectedDocType]
+  const firmasFaltantes = Math.max(requirements.firmasRequeridas - validationCounts.firmasDetectadas, 0)
+  const sellosFaltantes = Math.max(requirements.sellosRequeridos - validationCounts.sellosDetectados, 0)
 
   const getStatusBadgeColor = (estado: "PENDIENTE" | "APROBADO" | "RECHAZADO") => {
     switch (estado) {
@@ -635,68 +683,8 @@ export default function TeacherDashboardPage() {
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-slate-500">
-                      Los valores de firmas, sellos y checks se ajustan automáticamente según el tipo seleccionado.
+                      La validación se ajusta automáticamente según el tipo seleccionado.
                     </p>
-                  </div>
-
-                  {/* Firmas detectadas */}
-                  <div className="space-y-2">
-                    <Label htmlFor="firmas">Firmas Detectadas</Label>
-                    <Input
-                      id="firmas"
-                      type="number"
-                      min="0"
-                      value={firmasDetectadas}
-                      onChange={(e) => setFirmasDetectadas(parseInt(e.target.value) || 0)}
-                      readOnly
-                      placeholder="Ej: 2"
-                    />
-                    <p className="text-xs text-slate-500">Cantidad de firmas encontradas en el documento</p>
-                  </div>
-
-                  {/* Sellos detectados */}
-                  <div className="space-y-2">
-                    <Label htmlFor="sellos">Sellos Detectados</Label>
-                    <Input
-                      id="sellos"
-                      type="number"
-                      min="0"
-                      value={sellosDetectados}
-                      onChange={(e) => setSellosDetectados(parseInt(e.target.value) || 0)}
-                      readOnly
-                      placeholder="Ej: 1"
-                    />
-                    <p className="text-xs text-slate-500">Cantidad de sellos encontrados en el documento</p>
-                  </div>
-
-                  {/* Checkboxes */}
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="logo"
-                        type="checkbox"
-                        checked={logoDetectado}
-                        onChange={(e) => setLogoDetectado(e.target.checked)}
-                        disabled
-                        className="rounded border-slate-300"
-                      />
-                      <Label htmlFor="logo" className="font-normal cursor-pointer">
-                        Logo detectado
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="fecha"
-                        type="checkbox"
-                        checked={fechaDetectada}
-                        onChange={(e) => setFechaDetectada(e.target.checked)}
-                        disabled
-                        className="rounded border-slate-300"
-                      />
-                      <Label htmlFor="fecha" className="font-normal cursor-pointer">
-                        Fecha detectada
-                      </Label>
-                    </div>
                   </div>
 
                   {/* Action buttons */}
@@ -748,15 +736,42 @@ export default function TeacherDashboardPage() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <p className="text-xs font-semibold text-slate-600">Firmas</p>
-                        <p className="text-lg font-bold text-slate-900">{firmasDetectadas}</p>
+                      <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
+                        <p className="text-xs font-semibold text-slate-600">Firmas detectadas</p>
+                        <p className="text-lg font-bold text-slate-900">
+                          {validationCounts.firmasDetectadas}
+                          <span className="ml-1 text-xs font-normal text-slate-500">
+                            / {requirements.firmasRequeridas} requeridas
+                          </span>
+                        </p>
                       </div>
-                      <div>
-                        <p className="text-xs font-semibold text-slate-600">Sellos</p>
-                        <p className="text-lg font-bold text-slate-900">{sellosDetectados}</p>
+                      <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
+                        <p className="text-xs font-semibold text-slate-600">Sellos detectados</p>
+                        <p className="text-lg font-bold text-slate-900">
+                          {validationCounts.sellosDetectados}
+                          <span className="ml-1 text-xs font-normal text-slate-500">
+                            / {requirements.sellosRequeridos} requeridos
+                          </span>
+                        </p>
                       </div>
                     </div>
+
+                    {validationResult.estado === "RECHAZADO" && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                        <p className="text-sm font-semibold text-amber-900 mb-2">Elementos faltantes</p>
+                        <ul className="space-y-1 text-xs text-amber-900">
+                          {firmasFaltantes > 0 && (
+                            <li>Faltan {firmasFaltantes} firma(s).</li>
+                          )}
+                          {sellosFaltantes > 0 && (
+                            <li>Faltan {sellosFaltantes} sello(s).</li>
+                          )}
+                          {firmasFaltantes === 0 && sellosFaltantes === 0 && (
+                            <li>No se detectaron diferencias críticas.</li>
+                          )}
+                        </ul>
+                      </div>
+                    )}
 
                     {validationResult.errores.length > 0 && (
                       <div>
@@ -815,8 +830,15 @@ export default function TeacherDashboardPage() {
         {currentTab === "repositorio" && (
           <Card className="border-slate-200 bg-white shadow-sm">
             <CardHeader>
-              <CardTitle>Repositorio Institucional</CardTitle>
-              <CardDescription>Explorador de archivos aprobados guardados en el backend</CardDescription>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <CardTitle>Repositorio Institucional</CardTitle>
+                  <CardDescription>Explorador de archivos aprobados guardados en el backend</CardDescription>
+                </div>
+                <Button variant="destructive" onClick={handleClearAllDocuments} className="shrink-0">
+                  Borrar todo
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -885,7 +907,8 @@ export default function TeacherDashboardPage() {
                             <div className="flex items-center gap-3">
                               <FileText className="h-6 w-6 text-slate-700" />
                               <div>
-                                <div className="text-sm font-medium text-slate-900">{doc.nombre_documento}</div>
+                                <div className="text-sm font-medium text-slate-900">{getCleanDocumentName(doc)}</div>
+                                <div className="text-xs text-slate-500">{getFolderLabel(doc)}</div>
                                 <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES')}</div>
                               </div>
                             </div>

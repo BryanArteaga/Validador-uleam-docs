@@ -340,12 +340,15 @@ class DocumentRepository(models.Model):
     def save(self, *args, **kwargs):
         """Generar ruta automática antes de guardar"""
         if not self.ruta_repositorio:
-            # Generar ruta: Repositorio > tipo_usuario > nombre_usuario > tipo_documento
+            from pathlib import Path
+
+            # Generar ruta: Repositorio > tipo_usuario > nombre_usuario > carpeta_tipo > archivo
             nombre_usuario = self.usuario.get_full_name() or self.usuario.username
             tipo_usuario = 'docente' if self.usuario.is_staff else 'estudiante'
             tipo_doc_display = dict(self.TIPO_DOCUMENTO_CHOICES).get(self.tipo_documento, self.tipo_documento)
+            nombre_archivo = Path(self.nombre_documento).name
 
-            self.ruta_repositorio = f"Repositorio > {tipo_usuario} > {nombre_usuario} > {tipo_doc_display}"
+            self.ruta_repositorio = f"Repositorio > {tipo_usuario} > {nombre_usuario} > {tipo_doc_display} > {nombre_archivo}"
 
         super().save(*args, **kwargs)
 

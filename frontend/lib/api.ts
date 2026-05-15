@@ -224,9 +224,9 @@ export async function retryValidation(id: string): Promise<Document | null> {
 }
 
 /**
- * Clear all documents from history
+ * Clear all documents from history and repository for the authenticated user
  */
-export async function clearDocumentHistory(): Promise<boolean> {
+export async function clearDocumentHistory(accessToken?: string): Promise<boolean> {
   try {
     const url = `${API_BASE_URL}/documents/clear_history/`
     console.log('[API] Clearing history from:', url)
@@ -235,6 +235,7 @@ export async function clearDocumentHistory(): Promise<boolean> {
       method: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
     })
 

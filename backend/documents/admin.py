@@ -154,3 +154,11 @@ class DocumentRepositoryAdmin(admin.ModelAdmin):
             obj.get_estado_validacion_display()
         )
     estado_badge.short_description = 'Estado'
+
+#JCVC
+from django.contrib import admin
+from .models import Documento
+
+@admin.register(Documento)
+class DocumentoAdmin(admin.ModelAdmin):
+    list_display = ('tipo_documento', 'user', 'fecha_subida', 'archivo')

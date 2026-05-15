@@ -753,3 +753,50 @@ class RepositoryListDocumentsView(APIView):
         except Exception as exc:
             logger.exception('Error listando documentos en repositorio: %s', str(exc))
             return Response({'success': False, 'message': 'Error listando documentos', 'detail': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+
+
+#JCVC
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from .models import Documento
+
+class SubirDocumentoView(APIView):
+    def post(self, request):
+        archivo_subido = request.FILES.get('file')
+        tipo = request.data.get('tipo')
+        
+        # 1. Aquí se llamaría al validador (Integrante 2 y 3)
+        # Por ahora simulamos que todo está bien:
+        es_valido = True 
+        
+        if es_valido:
+            # 2. Creamos el registro en la BD y Django lo guarda en la carpeta correcta
+            nuevo_doc = Documento.objects.create(
+                user=request.user,
+                tipo_documento=tipo,
+                archivo=archivo_subido,
+                estado='Aprobado'
+            )
+            return Response({"mensaje": "Archivo guardado en el repositorio", "path": nuevo_doc.archivo.url})
+        else:
+            return Response({"error": "El documento no pasó la validación"}, status=400)
+        
+#JCVC
+from rest_framework.viewsets import ModelViewSet
+from .models import Documento
+from .serializers import DocumentoSerializer
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import TokenAuthentication
+
+
+class DocumentoViewSet(ModelViewSet):
+    queryset = Documento.objects.all()
+    serializer_class = DocumentoSerializer
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        # Aquí asignamos automáticamente al usuario logueado (Juan Perez)
+        serializer.save(user=self.request.user)
+

@@ -3,6 +3,9 @@ URL configuration for documents app
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+
+#from backend.documents.auth_views import LoginView
+from documents.auth_views import LoginView
 from .views import (
     DocumentViewSet,
     GenerateFormatPdfView,
@@ -28,4 +31,21 @@ urlpatterns = [
     path('', include(router.urls)),
     path('repository/save/', RepositorySaveDocumentView.as_view(), name='repository-save'),
     path('repository/list/', RepositoryListDocumentsView.as_view(), name='repository-list'),
+]
+
+
+#JCVC
+
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import DocumentoViewSet
+
+
+router = DefaultRouter()
+router.register(r'repositorio', DocumentoViewSet)
+
+urlpatterns = [
+    path('', include(router.urls)),
+    # ESTA ES LA SOLUCIÓN AL 404:
+    path('auth/login/', LoginView.as_view(), name='login'),
 ]

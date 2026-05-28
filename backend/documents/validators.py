@@ -41,7 +41,7 @@ class DocumentValidator:
     }
     
     @staticmethod
-    def validate_with_template(file_path: str, template_data: Optional[Dict] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
+    def validate_with_template(file_path: str, template_data: Optional[Dict] = None, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
         Validar PDF con una plantilla específica
         
@@ -109,7 +109,12 @@ class DocumentValidator:
             
             # Si falta algún elemento crítico → SIEMPRE RECHAZA
             if missing_critical:
-                return False, missing_elements, element_status
+                # allow skipping 'codigo' as critical for some document types
+                if tipo_documento and tipo_documento in ('memorando', 'horario_docente'):
+                    if 'codigo' in missing_critical:
+                        missing_critical = [m for m in missing_critical if m != 'codigo']
+                if missing_critical:
+                    return False, missing_elements, element_status
             
             # Si extrae MUCHO texto (>200 chars) → VALIDACIÓN ESTRICTA
             if len(text_lower) > 200:
@@ -118,6 +123,10 @@ class DocumentValidator:
                 if elements_found >= threshold:
                     return True, [], element_status
                 else:
+                    # If codigo missing but type allows skipping, remove it from missing_elements
+                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
+                        missing_elements = [m for m in missing_elements if m != 'codigo']
+                        element_status['codigo'] = True
                     return False, missing_elements, element_status
             
             # Si extrae POCO texto (50-200 chars) → MODERADO
@@ -126,6 +135,9 @@ class DocumentValidator:
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
                 else:
+                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
+                        missing_elements = [m for m in missing_elements if m != 'codigo']
+                        element_status['codigo'] = True
                     return False, missing_elements, element_status
             
             # Si extrae MUY POCO texto (<50 chars) → FLEXIBLE
@@ -134,6 +146,9 @@ class DocumentValidator:
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
                 else:
+                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
+                        missing_elements = [m for m in missing_elements if m != 'codigo']
+                        element_status['codigo'] = True
                     return False, missing_elements, element_status
             
             # Si no tiene contenido visual ni texto → RECHAZAR
@@ -144,7 +159,7 @@ class DocumentValidator:
             return False, [f'Error al validar: {str(e)}'], {}
     
     @staticmethod
-    def validate_pdf(file_path: str) -> Tuple[bool, List[str], Dict[str, bool]]:
+    def validate_pdf(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
         Validate a PDF document for ULEAM requirements
         Handles both:
@@ -204,9 +219,11 @@ class DocumentValidator:
             
             # Check for document code pattern
             if not re.search(DocumentValidator.CODE_PATTERN, text):
-                if 'codigo' not in missing_elements:
-                    missing_elements.append('codigo')
-                element_status['codigo'] = False
+                # Skip codigo requirement for some document types
+                if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
+                    if 'codigo' not in missing_elements:
+                        missing_elements.append('codigo')
+                    element_status['codigo'] = False
             
             is_valid = len(missing_elements) == 0
             
@@ -266,6 +283,12 @@ class DocumentValidator:
             # Extract text using OCR
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
+            
+            # Skip codigo requirement for some document types
+            if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
+                if 'codigo' in missing_elements:
+                    pass
+                element_status['codigo'] = False
             
             # If no text extracted, validate structure at least
             if not text:

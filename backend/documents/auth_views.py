@@ -17,7 +17,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from .auth_serializers import ChangePasswordSerializer, LoginSerializer, RegistrationSerializer
-from .auth_utils import generar_contrasena_temporal
+from .auth_utils import generar_contrasena_temporal, detectar_tipo_usuario
 
 
 def _build_tokens(user):
@@ -88,6 +88,9 @@ class LoginView(APIView):
         perfil = serializer.validated_data.get('perfil')
 
         tokens = _build_tokens(usuario)
+        
+        # Detectar tipo de usuario por dominio del correo
+        user_type = detectar_tipo_usuario(usuario.email)
 
         return Response(
             {
@@ -102,6 +105,7 @@ class LoginView(APIView):
                     'cedula': perfil.cedula if perfil else None,
                     'is_staff': usuario.is_staff,
                     'is_superuser': usuario.is_superuser,
+                    'user_type': user_type,
                 },
             },
             status=status.HTTP_200_OK,

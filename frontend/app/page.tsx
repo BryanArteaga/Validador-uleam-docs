@@ -98,7 +98,7 @@ type PppUploadHistoryItem = {
   details?: Record<string, string>
 }
 
-type ScreenType = "auth" | "dashboard" | "generar" | "subir"
+type ScreenType = "auth" | "rol-selection" | "dashboard" | "generar" | "subir"
 
 const defaultRegisterValues: RegisterFormValues = {
   nombres: "",
@@ -148,6 +148,10 @@ function getStoredSession(): SessionState {
 function extractCedulaFromEmail(email: string): string {
   const match = (email || "").toLowerCase().match(/^e(\d+)@live\.uleam\.edu\.ec$/)
   return match?.[1] || ""
+}
+
+function isStudentEmail(email: string): boolean {
+  return institutionalStudentEmailPattern.test(email)
 }
 
 function getStorageScopeIdentifier(sessionEmail?: string | null): string {
@@ -213,7 +217,8 @@ export default function HomePage() {
   const [session, setSession] = useState<SessionState>(null)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showChangeModal, setShowChangeModal] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
+  const [showRolSelectionModal, setShowRolSelectionModal] = useState(false)
+  const [selectingRol, setSelectingRol] = useState(false)
 
   const [selectedFormato, setSelectedFormato] = useState<FormatoItem["key"] | null>(null)
   const [formatoForm, setFormatoForm] = useState<FormatoFormState>({
@@ -255,9 +260,12 @@ export default function HomePage() {
     const stored = getStoredSession()
     if (stored) {
       setSession(stored)
-      setCurrentScreen("dashboard")
-      if (stored.isStaff || stored.isSuperuser) {
+      if (stored.institucionalRole === "docente") {
+        router.replace("/institucional")
+      } else if (stored.isStaff || stored.isSuperuser) {
         router.replace("/reviewer")
+      } else {
+        setCurrentScreen("dashboard")
       }
     }
   }, [router])
@@ -389,6 +397,36 @@ export default function HomePage() {
   const handleChangePassword = async () => {
     if (!session?.accessToken) return
     setShowChangeModal(true)
+  }
+
+  const handleRolSelection = async (rol: "revisor" | "docente") => {
+    if (!session) return
+    setSelectingRol(true)
+    try {
+      const updatedSession: SessionState = {
+        ...session,
+        institucionalRole: rol,
+      }
+      setSession(updatedSession)
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("uleam-session", JSON.stringify(updatedSession))
+      }
+
+      setShowRolSelectionModal(false)
+
+      if (rol === "revisor") {
+        router.replace("/reviewer")
+      } else {
+        setCurrentScreen("dashboard")
+        setNotice({
+          kind: "success",
+          title: "Módulo institucional",
+          description: "Accediendo al panel de validación de documentos.",
+        })
+      }
+    } finally {
+      setSelectingRol(false)
+    }
   }
 
   const submitChangePassword = async () => {
@@ -1412,6 +1450,49 @@ export default function HomePage() {
                   {changingPassword ? "Cambiando..." : "Cambiar"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </div>
+      </>
+    )
+  }
+
+  if (showRolSelectionModal) {
+    return (
+      <>
+        <main className="min-h-screen bg-slate-50 opacity-50" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <CardTitle className="text-2xl">¿Cuál es tu rol?</CardTitle>
+              <CardDescription>Selecciona cómo deseas usar el sistema</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button
+                onClick={() => handleRolSelection("revisor")}
+                disabled={selectingRol}
+                className="w-full h-auto py-4 gap-3 bg-blue-600 hover:bg-blue-700"
+              >
+                <div className="text-left">
+                  <p className="font-semibold">Revisor de documentos</p>
+                  <p className="text-xs opacity-90">Accede al panel de revisión de documentos PPP</p>
+                </div>
+              </Button>
+
+              <Button
+                onClick={() => handleRolSelection("docente")}
+                disabled={selectingRol}
+                className="w-full h-auto py-4 gap-3 bg-purple-600 hover:bg-purple-700"
+              >
+                <div className="text-left">
+                  <p className="font-semibold">Validación Institucional</p>
+                  <p className="text-xs opacity-90">Valida documentos institucionales (memorandos, horarios)</p>
+                </div>
+              </Button>
+
+              {selectingRol && (
+                <p className="text-center text-sm text-slate-600">Cargando...</p>
+              )}
             </CardContent>
           </Card>
         </div>

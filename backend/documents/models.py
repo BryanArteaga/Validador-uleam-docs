@@ -4,6 +4,12 @@ Document models
 from django.db import models
 from django.contrib.auth.models import User
 
+# Tipos de documento utilizados en la aplicación y en el repositorio institucional
+TIPO_DOCUMENTO_CHOICES = [
+    ('memorando', 'Memorando'),
+    ('horario_docente', 'Horario Docente'),
+    ('calendario_actividades', 'Calendario Actividades'),
+]
 
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
@@ -50,6 +56,12 @@ class Document(models.Model):
     
     usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='documentos')
     archivo = models.FileField(upload_to='documentos/%Y/%m/%d/')
+    tipo_documento = models.CharField(
+        max_length=30,
+        choices=TIPO_DOCUMENTO_CHOICES,
+        default='memorando',
+        help_text='Categoría del documento (para compatibilidad con el repositorio institucional)'
+    )
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='pendiente')
     plantilla_nombre = models.CharField(max_length=255)
     plantilla_template = models.ForeignKey(FormatTemplate, on_delete=models.SET_NULL, null=True, blank=True)
@@ -262,3 +274,108 @@ class FormatoDocumento(models.Model):
     
     def __str__(self):
         return f"{self.codigo_formato} - {self.nombre} ({self.get_estado_display()})"
+
+
+class DocumentRepository(models.Model):
+    """
+    Repositorio institucional simulado para almacenar documentos validados.
+    Simula estructura tipo OneDrive/SharePoint local sin cloud real.
+    """
+
+    ESTADO_VALIDACION_CHOICES = [
+        ('pendiente', 'Pendiente'),
+        ('aprobado', 'Aprobado'),
+        ('rechazado', 'Rechazado'),
+    ]
+
+    TIPO_DOCUMENTO_CHOICES = TIPO_DOCUMENTO_CHOICES
+
+    # Información del usuario y documento
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='documentos_repositorio')
+    nombre_documento = models.CharField(max_length=255, help_text="Nombre del archivo")
+    tipo_documento = models.CharField(
+        max_length=30,
+        choices=TIPO_DOCUMENTO_CHOICES,
+        help_text="Categoría del documento"
+    )
+
+    # Validación
+    estado_validacion = models.CharField(
+        max_length=20,
+        choices=ESTADO_VALIDACION_CHOICES,
+        default='pendiente'
+    )
+    errores_validacion = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Errores encontrados durante validación"
+    )
+    fecha_validacion = models.DateTimeField(null=True, blank=True)
+
+    # Datos documentales
+    firmas_detectadas = models.IntegerField(default=0)
+    sellos_detectados = models.IntegerField(default=0)
+    logo_detectado = models.BooleanField(default=False)
+    fecha_detectada = models.BooleanField(default=False)
+
+    # Ubicación en repositorio simulada
+    ruta_repositorio = models.CharField(
+        max_length=500,
+        help_text="Ruta simulada: Repositorio > tipo_usuario > nombre_usuario > tipo_documento"
+    )
+
+    # Timestamps
+    fecha_subida = models.DateTimeField(auto_now_add=True)
+    fecha_modificacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Document Repository'
+        verbose_name_plural = 'Document Repository'
+        ordering = ['-fecha_subida']
+        indexes = [
+            models.Index(fields=['usuario', 'estado_validacion']),
+            models.Index(fields=['tipo_documento', 'estado_validacion']),
+        ]
+
+    def save(self, *args, **kwargs):
+        """Generar ruta automática antes de guardar"""
+        if not self.ruta_repositorio:
+            from pathlib import Path
+
+            # Generar ruta: Repositorio > tipo_usuario > nombre_usuario > carpeta_tipo > archivo
+            nombre_usuario = self.usuario.get_full_name() or self.usuario.username
+            tipo_usuario = 'docente' if self.usuario.is_staff else 'estudiante'
+            tipo_doc_display = dict(self.TIPO_DOCUMENTO_CHOICES).get(self.tipo_documento, self.tipo_documento)
+            nombre_archivo = Path(self.nombre_documento).name
+
+            self.ruta_repositorio = f"Repositorio > {tipo_usuario} > {nombre_usuario} > {tipo_doc_display} > {nombre_archivo}"
+
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.usuario.username} - {self.nombre_documento} ({self.estado_validacion})"
+
+#JCVC
+import os
+
+def ruta_repositorio_uleam(instance, filename):
+    # Extraemos el nombre del docente del usuario logueado
+    # Formato: nombre.apellido
+    nombre_usuario = f"{instance.user.first_name}.{instance.user.last_name}".lower()
+    
+    # El tipo de documento (silabo, ppp, rubrica)
+    tipo_doc = instance.tipo_documento.lower()
+    
+    # Periodo académico actual
+    periodo = "2026-1"
+    
+    # Construye la ruta: repo/juan.perez/silabo/2026-1/archivo.pdf
+    return os.path.join('repo', nombre_usuario, tipo_doc, periodo, filename)
+
+class Documento(models.Model):
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE)
+    tipo_documento = models.CharField(max_length=50) # silabo, ppp, etc.
+    estado = models.CharField(max_length=20, default='Procesando')
+    # Aquí está la magia: upload_to usa la función de arriba
+    archivo = models.FileField(upload_to=ruta_repositorio_uleam)
+    fecha_subida = models.DateTimeField(auto_now_add=True)

@@ -57,13 +57,17 @@ export interface AuthChangePasswordPayload {
 }
 
 export interface AuthSessionUser {
+  // User identification
   id: number
   username: string
   email: string
   nombre_completo: string
   cedula?: string
+  // Permissions
   is_staff?: boolean
   is_superuser?: boolean
+  // Role detection by email domain
+  user_type?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
 }
 
 export interface AuthLoginResponse {

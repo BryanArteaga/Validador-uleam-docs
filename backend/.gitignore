@@ -66,3 +66,17 @@ htmlcov/
 
 # Node (in case you use Node tools)
 node_modules/
+
+# Python
+
+**pycache**/
+*.py[cod]
+
+# Django
+
+db.sqlite3
+media/
+
+# Logs
+
+*.log

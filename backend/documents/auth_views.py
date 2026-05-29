@@ -17,7 +17,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from .auth_serializers import ChangePasswordSerializer, LoginSerializer, RegistrationSerializer
-from .auth_utils import generar_contrasena_temporal, detectar_tipo_usuario
+from .auth_utils import generar_contrasena_temporal, detectar_tipo_usuario, resolver_rol_institucional
 
 
 def _build_tokens(user):
@@ -91,6 +91,7 @@ class LoginView(APIView):
         
         # Detectar tipo de usuario por dominio del correo
         user_type = detectar_tipo_usuario(usuario.email)
+        user_role = resolver_rol_institucional(usuario, perfil)
 
         return Response(
             {
@@ -106,6 +107,8 @@ class LoginView(APIView):
                     'is_staff': usuario.is_staff,
                     'is_superuser': usuario.is_superuser,
                     'user_type': user_type,
+                    'role': user_role,
+                    'user_role': user_role,
                 },
             },
             status=status.HTTP_200_OK,

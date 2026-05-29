@@ -34,7 +34,8 @@ type SessionState = {
   isStaff?: boolean
   isSuperuser?: boolean
   userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher"
+  userRole?: "student" | "teacher" | "calidad"
+  role?: "student" | "teacher" | "calidad"
 } | null
 
 type TeacherNotice = {
@@ -153,6 +154,11 @@ export default function TeacherDashboardPage() {
     const stored = getStoredSession()
     if (!stored) {
       router.replace("/")
+      return
+    }
+
+    if (stored.role === "calidad" || stored.userRole === "calidad") {
+      router.replace("/dashboard-calidad")
       return
     }
 

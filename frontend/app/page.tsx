@@ -57,7 +57,8 @@ type SessionState = {
   isStaff?: boolean
   isSuperuser?: boolean
   userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher"
+  userRole?: "student" | "teacher" | "calidad"
+  role?: "student" | "teacher" | "calidad"
 } | null
 
 type FormatoFormState = {
@@ -316,11 +317,16 @@ export default function HomePage() {
       }
       const response = await loginUser(payload)
       
-      // Detectar userRole basado en user_type del backend
-      let userRole: "student" | "teacher" = "student"
+      const backendRole = response.usuario.role || response.usuario.user_role || ""
+      // Detectar rol institucional desde backend con fallback compatible
+      let userRole: "student" | "teacher" | "calidad" = "student"
       const userType = response.usuario.user_type || "DESCONOCIDO"
-      if (userType === "DOCENTE") {
+      if (backendRole === "calidad") {
+        userRole = "calidad"
+      } else if (backendRole === "docente" || userType === "DOCENTE") {
         userRole = "teacher"
+      } else if (backendRole === "estudiante" || userType === "ESTUDIANTE") {
+        userRole = "student"
       }
       
       const nextSession: SessionState = {
@@ -336,6 +342,7 @@ export default function HomePage() {
         isSuperuser: response.usuario.is_superuser,
         userType: userType,
         userRole: userRole,
+        role: userRole,
       }
       setSession(nextSession)
       if (typeof window !== "undefined") {
@@ -345,6 +352,8 @@ export default function HomePage() {
       // Redireccionar según el tipo de usuario
       if (response.usuario.is_staff || response.usuario.is_superuser) {
         router.replace("/reviewer")
+      } else if (userRole === "calidad") {
+        router.replace("/dashboard-calidad")
       } else if (userRole === "teacher") {
         router.replace("/teacher-dashboard")
       } else {

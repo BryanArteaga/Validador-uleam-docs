@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
+import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight } from "lucide-react"
 
@@ -458,14 +459,21 @@ export default function TeacherDashboardPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       {/* Header */}
-      <header className="border-b border-slate-200 bg-white shadow-sm">
+      <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
         <div className="mx-auto flex items-center justify-between px-4 py-4 max-w-7xl">
           <button
             onClick={() => setCurrentTab("dashboard")}
-            className="flex items-center gap-2 text-xl font-bold text-slate-900 hover:text-slate-700"
+            className="flex items-center gap-3 text-xl font-bold text-white hover:text-sky-100"
           >
-            <div className="rounded-lg bg-slate-900 p-2 text-white">
-              <FileText className="h-5 w-5" />
+            <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1.5">
+              <Image
+                src="/uleam-eloy.png"
+                alt="ULEAM"
+                width={80}
+                height={80}
+                className="h-full w-full object-contain"
+                priority
+              />
             </div>
             <span className="hidden sm:inline">Formatos ULEAM - Docente</span>
           </button>
@@ -474,12 +482,12 @@ export default function TeacherDashboardPage() {
             <div className="relative">
               <button
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50"
+                className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white hover:bg-white/15"
               >
-                <div className="h-8 w-8 rounded-full bg-slate-200 flex items-center justify-center text-xs font-bold">
+                <div className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center text-xs font-bold text-white">
                   {session?.nombreCompleto.charAt(0).toUpperCase()}
                 </div>
-                <span className="hidden sm:inline max-w-[150px] truncate">{session?.nombreCompleto}</span>
+                <span className="hidden max-w-[150px] truncate sm:inline">{session?.nombreCompleto}</span>
                 <ChevronDown className="h-4 w-4" />
               </button>
 

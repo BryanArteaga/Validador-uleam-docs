@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { Analytics } from '@vercel/analytics/next'
+import { AboutUsSection } from '../components/about-us-section'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -33,7 +34,10 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body className="font-sans antialiased bg-background">
-        {children}
+        <div className="flex min-h-screen flex-col">
+          <div className="flex-1">{children}</div>
+          <AboutUsSection />
+        </div>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

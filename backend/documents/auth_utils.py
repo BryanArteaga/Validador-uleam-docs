@@ -35,12 +35,31 @@ def validar_email_institucional(email: str) -> bool:
 
 
 def validar_correo_acceso(email: str) -> bool:
-    """Valida correos de acceso para estudiantes y encargados de revisión."""
+    """Valida correos de acceso para estudiantes y docentes."""
     email_normalizado = (email or '').strip().lower()
     return bool(
         re.fullmatch(r'e\d+@live\.uleam\.edu\.ec', email_normalizado)
-        or re.fullmatch(r'[a-záéíóúüñ.\-]+@[a-z0-9.-]+\.uleam\.edu\.ec', email_normalizado)
+        or re.fullmatch(r'[a-záéíóúüñ.\-]+@uleam\.edu\.ec', email_normalizado)
     )
+
+
+def detectar_tipo_usuario(correo_institucional: str) -> str:
+    """
+    Detecta automáticamente si el usuario es estudiante o docente por dominio del correo.
+    
+    Estudiante: e{cedula}@live.uleam.edu.ec
+    Docente: nombre.apellido@uleam.edu.ec (pero NO @live.uleam.edu.ec)
+    
+    Retorna: 'ESTUDIANTE' | 'DOCENTE'
+    """
+    correo = (correo_institucional or '').lower().strip()
+    
+    if '@live.uleam.edu.ec' in correo:
+        return 'ESTUDIANTE'
+    elif '@uleam.edu.ec' in correo:
+        return 'DOCENTE'
+    
+    return 'DESCONOCIDO'
 
 
 def validar_nombre_apellido(valor: str) -> bool:

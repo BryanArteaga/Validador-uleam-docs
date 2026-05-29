@@ -45,7 +45,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
     serializer_class = DocumentSerializer
     permission_classes = [AllowAny]
     
-    @action(detail=False, methods=['delete'])
+    @action(detail=False, methods=['delete'], permission_classes=[IsAuthenticated])
     def clear_history(self, request):
         """Delete all documents and repository entries for the current user"""
         try:

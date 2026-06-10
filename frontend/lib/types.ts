@@ -68,6 +68,8 @@ export interface AuthSessionUser {
   is_superuser?: boolean
   // Role detection by email domain
   user_type?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
+  role?: "estudiante" | "docente" | "calidad"
+  user_role?: "estudiante" | "docente" | "calidad"
 }
 
 export interface AuthLoginResponse {
@@ -155,30 +157,29 @@ export interface PppReviewDecisionResponse {
   motivo_rechazo?: string
 }
 
-// Document Validation Module Types
-export type TipoDocumento = "memorando" | "horario_docente" | "calendario_actividades"
+export type DocumentoInstitucionalType = "memorando" | "horario_docente"
 
-export interface DocumentValidationRequestPayload {
-  tipo_documento: TipoDocumento
+export interface InstitucionalValidationRequest {
+  tipo_documento: DocumentoInstitucionalType
   firmas_detectadas: number
   sellos_detectados: number
-  logo_detectado?: boolean
-  fecha_detectada?: boolean
+  logo_detectado: boolean
+  fecha_detectada: boolean
 }
 
-export interface DocumentValidationResponsePayload {
-  estado: "PENDIENTE" | "APROBADO" | "RECHAZADO"
+export interface InstitucionalValidationResponse {
+  estado: "APROBADO" | "RECHAZADO"
   errores: string[]
 }
 
-export interface DocumentValidationHistoryItem {
+export interface InstitucionalDocumentRecord {
   id: string
-  fileName: string
-  tipoDocumento: TipoDocumento
-  estado: "PENDIENTE" | "APROBADO" | "RECHAZADO"
-  errores: string[]
-  fechaValidacion: string
-  firmasDetectadas: number
-  sellosDetectados: number
-  rutaRepositorio?: string
+  tipo: DocumentoInstitucionalType
+  firmas: number
+  sellos: number
+  logo: boolean
+  fecha: boolean
+  estado: "APROBADO" | "RECHAZADO"
+  errores?: string[]
+  timestamp: string
 }

@@ -225,3 +225,19 @@ class DocumentRepositoryDetailSerializer(serializers.Serializer):
     fecha_subida = serializers.DateTimeField()
     fecha_validacion = serializers.DateTimeField(allow_null=True)
     fecha_modificacion = serializers.DateTimeField()
+
+#JCVC
+from rest_framework import serializers
+from .models import Documento
+
+class DocumentoSerializer(serializers.ModelSerializer):
+    # Esto añade el nombre del archivo para mostrarlo en tu tabla del Dashboard
+    nombre_archivo = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Documento
+        fields = ['id', 'user', 'tipo_documento', 'archivo', 'estado', 'fecha_subida', 'nombre_archivo']
+        read_only_fields = ['user', 'estado', 'fecha_subida'] # Estos los asigna el sistema
+
+    def get_nombre_archivo(self, obj):
+        return obj.archivo.name.split('/')[-1]

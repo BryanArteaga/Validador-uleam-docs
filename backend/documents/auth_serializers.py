@@ -86,6 +86,7 @@ class RegistrationSerializer(serializers.Serializer):
             usuario=usuario,
             nombre_completo=nombre_completo,
             carrera=carrera,
+            rol_institucional='estudiante',
         )
 
         perfil.must_change_password = True

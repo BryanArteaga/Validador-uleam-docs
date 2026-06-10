@@ -11,6 +11,12 @@ TIPO_DOCUMENTO_CHOICES = [
     ('calendario_actividades', 'Calendario Actividades'),
 ]
 
+ROL_CHOICES = [
+    ('estudiante', 'Estudiante'),
+    ('docente', 'Docente'),
+    ('calidad', 'Aseguramiento de Calidad'),
+]
+
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
     
@@ -99,8 +105,9 @@ class UserProfile(models.Model):
     
     usuario = models.OneToOneField(User, on_delete=models.CASCADE, related_name='perfil_uleam')
     nombre_completo = models.CharField(max_length=255)
-    cedula = models.CharField(max_length=20, unique=True)  # Ej: 1351156755
+    cedula = models.CharField(max_length=20, unique=True, null=True, blank=True)  # Ej: 1351156755
     email_institucional = models.EmailField(unique=True)  # Ej: e1351156755@live.uleam.edu.ec
+    rol_institucional = models.CharField(max_length=20, choices=ROL_CHOICES, default='estudiante')
     carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES, blank=True, default='')
     facultad = models.CharField(max_length=20, choices=FACULTAD_CHOICES, default='FCVT')
     
@@ -354,3 +361,28 @@ class DocumentRepository(models.Model):
 
     def __str__(self):
         return f"{self.usuario.username} - {self.nombre_documento} ({self.estado_validacion})"
+
+#JCVC
+import os
+
+def ruta_repositorio_uleam(instance, filename):
+    # Extraemos el nombre del docente del usuario logueado
+    # Formato: nombre.apellido
+    nombre_usuario = f"{instance.user.first_name}.{instance.user.last_name}".lower()
+    
+    # El tipo de documento (silabo, ppp, rubrica)
+    tipo_doc = instance.tipo_documento.lower()
+    
+    # Periodo académico actual
+    periodo = "2026-1"
+    
+    # Construye la ruta: repo/juan.perez/silabo/2026-1/archivo.pdf
+    return os.path.join('repo', nombre_usuario, tipo_doc, periodo, filename)
+
+class Documento(models.Model):
+    user = models.ForeignKey('auth.User', on_delete=models.CASCADE)
+    tipo_documento = models.CharField(max_length=50) # silabo, ppp, etc.
+    estado = models.CharField(max_length=20, default='Procesando')
+    # Aquí está la magia: upload_to usa la función de arriba
+    archivo = models.FileField(upload_to=ruta_repositorio_uleam)
+    fecha_subida = models.DateTimeField(auto_now_add=True)

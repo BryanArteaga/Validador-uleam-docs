@@ -1,10 +1,7 @@
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import { AboutUsSection } from '../components/about-us-section'
 import './globals.css'
-
-const _geist = Geist({ subsets: ["latin"] });
-const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: 'ULEAM - Sistema de Validación de Documentos',
@@ -21,7 +18,7 @@ export const metadata: Metadata = {
         media: '(prefers-color-scheme: dark)',
       },
       {
-        url: '/icon.svg',
+        url: '/uleam.svg',
         type: 'image/svg+xml',
       },
     ],
@@ -37,7 +34,10 @@ export default function RootLayout({
   return (
     <html lang="es">
       <body className="font-sans antialiased bg-background">
-        {children}
+        <div className="flex min-h-screen flex-col">
+          <div className="flex-1">{children}</div>
+          <AboutUsSection />
+        </div>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

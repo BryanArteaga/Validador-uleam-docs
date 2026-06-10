@@ -11,6 +11,12 @@ TIPO_DOCUMENTO_CHOICES = [
     ('calendario_actividades', 'Calendario Actividades'),
 ]
 
+ROL_CHOICES = [
+    ('estudiante', 'Estudiante'),
+    ('docente', 'Docente'),
+    ('calidad', 'Aseguramiento de Calidad'),
+]
+
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
     
@@ -99,8 +105,9 @@ class UserProfile(models.Model):
     
     usuario = models.OneToOneField(User, on_delete=models.CASCADE, related_name='perfil_uleam')
     nombre_completo = models.CharField(max_length=255)
-    cedula = models.CharField(max_length=20, unique=True)  # Ej: 1351156755
+    cedula = models.CharField(max_length=20, unique=True, null=True, blank=True)  # Ej: 1351156755
     email_institucional = models.EmailField(unique=True)  # Ej: e1351156755@live.uleam.edu.ec
+    rol_institucional = models.CharField(max_length=20, choices=ROL_CHOICES, default='estudiante')
     carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES, blank=True, default='')
     facultad = models.CharField(max_length=20, choices=FACULTAD_CHOICES, default='FCVT')
     

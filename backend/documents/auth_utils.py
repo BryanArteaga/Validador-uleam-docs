@@ -8,6 +8,17 @@ from django.contrib.auth.models import User
 from .models import UserProfile
 
 
+ROL_INSTITUCIONAL_DEFAULT = 'estudiante'
+
+
+def normalizar_rol_institucional(valor: str) -> str:
+    """Normaliza el rol institucional al conjunto soportado por el sistema."""
+    rol = (valor or '').strip().lower()
+    if rol in {'estudiante', 'docente', 'calidad'}:
+        return rol
+    return ROL_INSTITUCIONAL_DEFAULT
+
+
 def extraer_cedula_de_email(email: str) -> str:
     """
     Extrae la cédula del email institucional ULEAM.
@@ -62,6 +73,24 @@ def detectar_tipo_usuario(correo_institucional: str) -> str:
     return 'DESCONOCIDO'
 
 
+def resolver_rol_institucional(usuario: User, perfil: UserProfile = None) -> str:
+    """Resuelve el rol institucional desde perfil y mantiene fallback por dominio."""
+    perfil_usuario = perfil
+    if perfil_usuario is None:
+        perfil_usuario = getattr(usuario, 'perfil_uleam', None)
+
+    if perfil_usuario and getattr(perfil_usuario, 'rol_institucional', None):
+        return normalizar_rol_institucional(perfil_usuario.rol_institucional)
+
+    tipo_usuario = detectar_tipo_usuario(getattr(usuario, 'email', ''))
+    if tipo_usuario == 'DOCENTE':
+        return 'docente'
+    if tipo_usuario == 'ESTUDIANTE':
+        return 'estudiante'
+
+    return ROL_INSTITUCIONAL_DEFAULT
+
+
 def validar_nombre_apellido(valor: str) -> bool:
     """Valida que el nombre o apellido no contenga números."""
     texto = (valor or '').strip()
@@ -80,6 +109,7 @@ def crear_o_actualizar_perfil(
     usuario: User,
     nombre_completo: str,
     carrera: str,
+    rol_institucional: str = ROL_INSTITUCIONAL_DEFAULT,
     celular: str = None,
     correo_personal: str = None
 ) -> tuple:
@@ -113,6 +143,7 @@ def crear_o_actualizar_perfil(
             'nombre_completo': nombre_completo,
             'cedula': cedula,
             'email_institucional': usuario.email,
+            'rol_institucional': normalizar_rol_institucional(rol_institucional),
             'carrera': carrera,
             'facultad': facultad,
             'celular': celular or '',

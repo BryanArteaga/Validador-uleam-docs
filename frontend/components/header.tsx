@@ -1,6 +1,7 @@
 "use client"
 
-import { User as UserIcon, GraduationCap } from "lucide-react"
+import Image from "next/image"
+import { User as UserIcon } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,31 +16,38 @@ interface HeaderProps {
 
 export function Header({ userName }: HeaderProps) {
   return (
-    <header className="bg-card border-b-4 border-primary shadow-sm">
+    <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="bg-primary text-primary-foreground p-2 rounded-lg">
-            <GraduationCap className="h-8 w-8" />
+          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1.5">
+            <Image
+              src="/uleam-eloy.png"
+              alt="ULEAM"
+              width={80}
+              height={80}
+              className="h-full w-full object-contain"
+              priority
+            />
           </div>
-          <span className="font-bold text-lg text-foreground">ULEAM</span>
+          <span className="font-bold text-lg text-white">ULEAM</span>
         </div>
 
-        <h1 className="text-2xl font-bold tracking-wide text-foreground">
+        <h1 className="text-2xl font-bold tracking-wide text-white">
           VALIDACION
         </h1>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="flex items-center gap-2">
-              <div className="bg-muted rounded-full p-2">
-                <UserIcon className="h-5 w-5 text-muted-foreground" />
+            <Button variant="ghost" className="flex items-center gap-2 text-white hover:bg-white/10 hover:text-white">
+              <div className="rounded-full bg-white/10 p-2">
+                <UserIcon className="h-5 w-5 text-white" />
               </div>
-              <span className="text-sm font-medium text-foreground hidden sm:inline">
+              <span className="hidden text-sm font-medium text-white sm:inline">
                 {userName}
               </span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="border-slate-200 bg-white text-slate-900">
             <DropdownMenuItem>Mi Perfil</DropdownMenuItem>
             <DropdownMenuItem className="text-destructive">
               Cerrar Sesion

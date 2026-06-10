@@ -68,6 +68,8 @@ export interface AuthSessionUser {
   is_superuser?: boolean
   // Role detection by email domain
   user_type?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
+  role?: "estudiante" | "docente" | "calidad"
+  user_role?: "estudiante" | "docente" | "calidad"
 }
 
 export interface AuthLoginResponse {

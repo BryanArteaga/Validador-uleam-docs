@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Upload, UserPlus, LogIn, Search, Eye, EyeOff } from "lucide-react"
 import { z } from "zod"
@@ -57,7 +58,8 @@ type SessionState = {
   isStaff?: boolean
   isSuperuser?: boolean
   userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher"
+  userRole?: "student" | "teacher" | "calidad"
+  role?: "student" | "teacher" | "calidad"
 } | null
 
 type FormatoFormState = {
@@ -324,11 +326,16 @@ export default function HomePage() {
       }
       const response = await loginUser(payload)
       
-      // Detectar userRole basado en user_type del backend
-      let userRole: "student" | "teacher" = "student"
+      const backendRole = response.usuario.role || response.usuario.user_role || ""
+      // Detectar rol institucional desde backend con fallback compatible
+      let userRole: "student" | "teacher" | "calidad" = "student"
       const userType = response.usuario.user_type || "DESCONOCIDO"
-      if (userType === "DOCENTE") {
+      if (backendRole === "calidad") {
+        userRole = "calidad"
+      } else if (backendRole === "docente" || userType === "DOCENTE") {
         userRole = "teacher"
+      } else if (backendRole === "estudiante" || userType === "ESTUDIANTE") {
+        userRole = "student"
       }
       
       const nextSession: SessionState = {
@@ -344,6 +351,7 @@ export default function HomePage() {
         isSuperuser: response.usuario.is_superuser,
         userType: userType,
         userRole: userRole,
+        role: userRole,
       }
       setSession(nextSession)
       if (typeof window !== "undefined") {
@@ -353,6 +361,8 @@ export default function HomePage() {
       // Redireccionar según el tipo de usuario
       if (response.usuario.is_staff || response.usuario.is_superuser) {
         router.replace("/reviewer")
+      } else if (userRole === "calidad") {
+        router.replace("/dashboard-calidad")
       } else if (userRole === "teacher") {
         router.replace("/teacher-dashboard")
       } else {
@@ -682,7 +692,7 @@ export default function HomePage() {
   const canCancelHistoryItem = (item: PppDocumentRegistryItem) => item.status === "en_revision"
 
   const Header = () => (
-    <header className="border-b border-slate-200 bg-white shadow-sm">
+    <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
       <div className="mx-2 flex items-center justify-between px-0 py-4">
         <button
           onClick={() => {
@@ -690,10 +700,17 @@ export default function HomePage() {
             setSelectedFormato(null)
             setSearchFormato("")
           }}
-          className="flex items-center gap-2 text-xl font-bold text-slate-900 hover:text-slate-700"
+          className="flex items-center gap-3 text-xl font-bold text-white hover:text-sky-100"
         >
-          <div className="rounded-lg bg-slate-900 p-2 text-white">
-            <FileText className="h-5 w-5" />
+          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1.5">
+            <Image
+              src="/uleam-eloy.png"
+              alt="ULEAM"
+              width={80}
+              height={80}
+              className="h-full w-full object-contain"
+              priority
+            />
           </div>
           <span className="hidden sm:inline">Formatos ULEAM</span>
         </button>
@@ -702,12 +719,12 @@ export default function HomePage() {
           <div className="relative">
             <button
               onClick={() => setShowProfileMenu(!showProfileMenu)}
-              className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50"
+              className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white hover:bg-white/15"
             >
-              <div className="h-8 w-8 rounded-full bg-slate-200 flex items-center justify-center text-xs font-bold">
+              <div className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center text-xs font-bold text-white">
                 {session?.nombreCompleto.charAt(0).toUpperCase()}
               </div>
-              <span className="hidden sm:inline max-w-[150px] truncate">{session?.nombreCompleto}</span>
+              <span className="hidden max-w-[150px] truncate sm:inline">{session?.nombreCompleto}</span>
               <ChevronDown className="h-4 w-4" />
             </button>
 

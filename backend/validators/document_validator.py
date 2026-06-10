@@ -159,13 +159,33 @@ class DocumentValidator:
                     # Tokenize words for fuzzy matching
                     words = re.findall(r"\w+", text_lower)
                     missing_kw = []
+                    detected_keywords = []
+                    # Lower cutoff to tolerate OCR noise
+                    fuzzy_cutoff = 0.5
                     for kw in keywords:
                         if kw in text_lower:
+                            detected_keywords.append(kw)
                             continue
                         # allow close matches (typos from OCR)
-                        close = difflib.get_close_matches(kw, words, n=1, cutoff=0.6)
-                        if not close:
+                        close = difflib.get_close_matches(kw, words, n=1, cutoff=fuzzy_cutoff)
+                        if close:
+                            detected_keywords.append(kw)
+                        else:
                             missing_kw.append(kw)
+
+                    # Define primary keywords per tipo (if any of these present, treat as main match)
+                    primary_keywords_map = {
+                        'memorando': ['memorando', 'asunto'],
+                        'horario_docente': ['horario', 'docente'],
+                        'calendario_actividades': ['calendario', 'actividades'],
+                    }
+                    primary_keywords = primary_keywords_map.get(tipo_documento, [])
+                    primary_found = False
+                    for pk in primary_keywords:
+                        if pk in text_lower or difflib.get_close_matches(pk, words, n=1, cutoff=fuzzy_cutoff):
+                            primary_found = True
+                            break
+
                     # If this is calendario_actividades, attempt simple signature heuristic
                     if tipo_documento == 'calendario_actividades':
                         try:
@@ -210,8 +230,14 @@ class DocumentValidator:
                                 firmas_detectadas = max(firmas_detectadas, sig_count)
                         except Exception as e:
                             self.logger.debug('Signature heuristic error: %s', str(e))
+
                     if missing_kw:
-                        errores.append('El documento no coincide con el tipo seleccionado')
+                        # If primary keywords exist and signatures/stamps meet thresholds, consider acceptable
+                        if primary_found:
+                            # defer adding error here; will evaluate after signature/stamp checks
+                            pass
+                        else:
+                            errores.append('El documento no coincide con el tipo seleccionado')
                     # Simulate light detection counts per spec
                     if tipo_documento == 'memorando':
                         firmas_detectadas = 1
@@ -219,9 +245,26 @@ class DocumentValidator:
                     elif tipo_documento == 'horario_docente':
                         firmas_detectadas = 3
                         sellos_detectados = 2
-                    # Always mark these as detected
+                    # Always mark these as detected heuristically (may be refined later)
                     data['logo_detectado'] = True
                     data['fecha_detectada'] = True
+
+                    # Log detection summary
+                    self.logger.debug('Hybrid detection summary: tipo=%s detected_keywords=%s primary_found=%s firmas=%s sellos=%s',
+                                      tipo_documento, detected_keywords, primary_found, firmas_detectadas, sellos_detectados)
+
+                    # If primary keywords found and signatures/stamps meet minimum rules, auto-approve
+                    reglas_local = reglas or {}
+                    min_firmas = reglas_local.get('min_firmas', 0)
+                    min_sellos = reglas_local.get('min_sellos', 0)
+                    if primary_found and firmas_detectadas >= min_firmas and sellos_detectados >= min_sellos:
+                        # force no textual error for codigo for memorando/horario_docente
+                        errores = []
+                        # log decision
+                        self.logger.info('Auto-approving by primary keywords + signatures: %s (firmas=%s sellos=%s)', tipo_documento, firmas_detectadas, sellos_detectados)
+                        resultado = {'estado': DOCUMENT_STATE_APPROVED, 'errores': []}
+                        self.logger.info('Validacion documental finalizada: %s', resultado)
+                        return resultado
         except Exception as e:
             self.logger.debug('Error en validacion híbrida (extraccion texto): %s', str(e))
 

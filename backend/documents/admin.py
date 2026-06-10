@@ -84,8 +84,8 @@ class DocumentAdmin(admin.ModelAdmin):
 class UserProfileAdmin(admin.ModelAdmin):
     """Admin para perfiles de usuario ULEAM"""
     
-    list_display = ('nombre_completo', 'cedula', 'email_institucional', 'carrera', 'must_change_password')
-    list_filter = ('carrera', 'facultad', 'must_change_password', 'fecha_creacion')
+    list_display = ('nombre_completo', 'cedula', 'email_institucional', 'rol_institucional', 'carrera', 'must_change_password')
+    list_filter = ('rol_institucional', 'carrera', 'facultad', 'must_change_password', 'fecha_creacion')
     search_fields = ('nombre_completo', 'cedula', 'email_institucional')
     readonly_fields = ('usuario', 'fecha_creacion', 'fecha_actualizacion')
     
@@ -94,7 +94,7 @@ class UserProfileAdmin(admin.ModelAdmin):
             'fields': ('usuario',)
         }),
         ('Información Personal', {
-            'fields': ('nombre_completo', 'cedula', 'email_institucional')
+            'fields': ('nombre_completo', 'cedula', 'email_institucional', 'rol_institucional')
         }),
         ('Académica', {
             'fields': ('carrera', 'facultad')

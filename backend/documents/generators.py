@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.template.loader import render_to_string
 from weasyprint import HTML
 import os
+from .models import GeneratedDocument
 
 
 class GeneradorSolicitudPracticas:
@@ -23,7 +24,7 @@ class GeneradorSolicitudPracticas:
     # Constantes
     DECANO_NOMBRE = "Angel Cristian Mera Macías, Ph.D."
     FACULTAD_NOMBRE = "FACULTAD DE CIENCIAS DE LA VIDA Y TECNOLOGÍAS"
-    FACULTAD_CODIGO = "FCTV"  # Corregido: FCTV en lugar de FCVT
+    FACULTAD_CODIGO = "FCVT"  # Usar mismo código que en UserProfile (FCVT)
     
     # Diccionarios de referencias
     CARRERA_NOMBRES = {
@@ -101,19 +102,15 @@ class GeneradorSolicitudPracticas:
         Returns:
             int: Número secuencial (1, 2, 3, 5...)
         """
-        from .generators import GeneradorSolicitudPracticas
-        
         # Mapear formato a código
-        formato_codigo = GeneradorSolicitudPracticas.FORMATO_CODIGOS.get(formato, 'PPP')
-        carrera_codigo = GeneradorSolicitudPracticas.CARRERA_CODIGOS.get(carrera, 'XX')
-        facultad_codigo = GeneradorSolicitudPracticas.FACULTAD_CODIGO
+        formato_codigo = self.FORMATO_CODIGOS.get(formato, 'PPP')
+        carrera_codigo = self.CARRERA_CODIGOS.get(carrera, 'XX')
+        facultad_codigo = self.FACULTAD_CODIGO
         
         # Buscar el último documento con este patrón: FCTV-CARRERA-FORMATO-???
         patron = f"{facultad_codigo}-{carrera_codigo}-{formato_codigo}-"
-        
-        ultimo = GeneratedDocument.objects.filter(
-            codigo__startswith=patron
-        ).order_by('-codigo').first()
+
+        ultimo = GeneratedDocument.objects.filter(codigo__startswith=patron).order_by('-codigo').first()
         
         if not ultimo:
             return 1

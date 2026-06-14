@@ -33,7 +33,7 @@ export function Header({ userName }: HeaderProps) {
         </div>
 
         <h1 className="text-2xl font-bold tracking-wide text-white">
-          VALIDACION
+          VALIDACIÓN
         </h1>
 
         <DropdownMenu>
@@ -47,10 +47,10 @@ export function Header({ userName }: HeaderProps) {
               </span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="border-slate-200 bg-white text-slate-900">
-            <DropdownMenuItem>Mi Perfil</DropdownMenuItem>
+            <DropdownMenuContent align="end" className="border-slate-200 bg-white text-slate-900">
+            <DropdownMenuItem>Mi perfil</DropdownMenuItem>
             <DropdownMenuItem className="text-destructive">
-              Cerrar Sesion
+              Cerrar sesión
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

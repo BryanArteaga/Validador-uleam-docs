@@ -12,17 +12,17 @@ from validators.document_validator import (
 
 class FormatGenerationSerializer(serializers.Serializer):
     FORMATO_CHOICES = [
-        ('practicas', 'Solicitud de practicas pre profesionales'),
-        ('vinculacion', 'Solicitud de vinculacion'),
-        ('investigacion', 'Solicitud de investigacion'),
-        ('rubrica', 'Rubrica del silabo'),
+        ('practicas', 'Solicitud de prácticas preprofesionales'),
+        ('vinculacion', 'Solicitud de vinculación'),
+        ('investigacion', 'Solicitud de investigación'),
+        ('rubrica', 'Rúbrica del Sílabo'),
     ]
 
     CARRERA_CHOICES = [
-        ('TI', 'Ingenieria en Tecnologia de la Informacion'),
-        ('SOFT', 'Ingenieria en Software'),
+        ('TI', 'Ingeniería en Tecnología de la Información'),
+        ('SOFT', 'Ingeniería en Software'),
         ('AGRONE', 'Agronegocios'),
-        ('AGROPE', 'Ingenieria Agropecuaria'),
+        ('AGROPE', 'Ingeniería Agropecuaria'),
     ]
 
     formato = serializers.ChoiceField(choices=FORMATO_CHOICES)
@@ -37,7 +37,7 @@ class FormatGenerationSerializer(serializers.Serializer):
         tipo_practicas = attrs.get('tipo_practicas')
 
         if formato == 'practicas' and not tipo_practicas:
-            raise serializers.ValidationError({'tipo_practicas': 'Este campo es obligatorio para solicitud de practicas.'})
+            raise serializers.ValidationError({'tipo_practicas': 'Este campo es obligatorio para solicitud de prácticas.'})
 
         if formato != 'practicas':
             attrs['tipo_practicas'] = 'PPP1'

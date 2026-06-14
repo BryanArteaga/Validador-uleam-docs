@@ -24,7 +24,7 @@ const namePattern = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'\-\s]+$/
 const registerSchema = z.object({
   nombres: z.string().min(2, "Los nombres son obligatorios").regex(namePattern, "Los nombres no pueden contener números"),
   apellidos: z.string().min(2, "Los apellidos son obligatorios").regex(namePattern, "Los apellidos no pueden contener números"),
-  correo_institucional: z.string().regex(institutionalStudentEmailPattern, "Debe usar el formato e<cedula>@live.uleam.edu.ec"),
+  correo_institucional: z.string().regex(institutionalStudentEmailPattern, "Debe usar el formato e<cédula>@live.uleam.edu.ec"),
 })
 
 const loginSchema = z.object({
@@ -241,8 +241,8 @@ export default function HomePage() {
         setSession(null)
         setNotice({
           kind: "error",
-          title: "Acceso no permitido",
-          description: "La cuenta de estudiante fue deshabilitada en este módulo.",
+          title: "Usuario no encontrado",
+          description: "No existe una cuenta asociada a este correo institucional.",
         })
         return
       }

@@ -29,7 +29,7 @@ export function Header({ userName }: HeaderProps) {
               priority
             />
           </div>
-          <span className="font-bold text-lg text-white">ULEAM</span>
+          <span className="font-bold text-lg text-white">Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM</span>
         </div>
 
         <h1 className="text-2xl font-bold tracking-wide text-white">

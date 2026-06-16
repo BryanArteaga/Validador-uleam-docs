@@ -53,13 +53,12 @@ def main():
 
     django.setup()
 
-    from documents.models import Document, GeneratedDocument, DocumentRepository, FormatoDocumento
+    from documents.models import Document, DocumentRepository, FormatoDocumento
 
     logger.info('Starting cleanup script...')
 
     counts = {
         'documents': Document.objects.count(),
-        'generated': GeneratedDocument.objects.count(),
         'repositories': DocumentRepository.objects.count(),
         'formatos': FormatoDocumento.objects.count(),
     }
@@ -77,18 +76,6 @@ def main():
     for d in Document.objects.all():
         had_errors = not try_del(d.archivo.name, deleted_paths, dry_run=args.dry_run) or had_errors
 
-    for g in GeneratedDocument.objects.all():
-        had_errors = not try_del(
-            getattr(g, 'pdf_original').name if getattr(g, 'pdf_original') else '',
-            deleted_paths,
-            dry_run=args.dry_run,
-        ) or had_errors
-        had_errors = not try_del(
-            getattr(g, 'pdf_escaneado').name if getattr(g, 'pdf_escaneado') else '',
-            deleted_paths,
-            dry_run=args.dry_run,
-        ) or had_errors
-
     for f in FormatoDocumento.objects.all():
         had_errors = not try_del(
             getattr(f, 'plantilla_pdf').name if getattr(f, 'plantilla_pdf') else '',
@@ -100,7 +87,6 @@ def main():
         logger.info('Dry run only: database rows were not deleted.')
     else:
         Document.objects.all().delete()
-        GeneratedDocument.objects.all().delete()
         DocumentRepository.objects.all().delete()
         FormatoDocumento.objects.all().delete()
 

@@ -3,56 +3,7 @@ Django admin para documentos y perfiles
 """
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import GeneratedDocument, Document, UserProfile, DocumentRepository
-
-
-@admin.register(GeneratedDocument)
-class GeneratedDocumentAdmin(admin.ModelAdmin):
-    """Admin para documentos generados"""
-    
-    list_display = ('codigo', 'nombre_estudiante', 'carrera', 'semestre', 'tipo_practicas', 'estado_badge', 'fecha_generacion')
-    list_filter = ('estado', 'carrera', 'tipo_practicas', 'fecha_generacion')
-    search_fields = ('codigo', 'nombre_estudiante', 'cedula_estudiante')
-    readonly_fields = ('codigo', 'usuario', 'fecha_generacion', 'pdf_original')
-    
-    fieldsets = (
-        ('Información del Estudiante', {
-            'fields': ('usuario', 'nombre_estudiante', 'cedula_estudiante', 'carrera')
-        }),
-        ('Datos del Documento', {
-            'fields': ('codigo', 'semestre', 'tipo_practicas', 'periodo', 'fecha')
-        }),
-        ('Detalles Adicionales', {
-            'fields': ('empresa', 'supervisor', 'celular', 'correo_personal')
-        }),
-        ('Archivos', {
-            'fields': ('pdf_original', 'pdf_escaneado')
-        }),
-        ('Estado', {
-            'fields': ('estado', 'motivo_rechazo')
-        }),
-        ('Timestamps', {
-            'fields': ('fecha_generacion', 'fecha_escaneado', 'fecha_revision'),
-            'classes': ('collapse',)
-        }),
-    )
-    
-    def estado_badge(self, obj):
-        """Mostrar estado con color"""
-        colores = {
-            'pendiente_firma': 'orange',
-            'en_revision': 'blue',
-            'aprobado': 'green',
-            'rechazado_alteracion': 'red',
-            'rechazado_calidad': 'red',
-        }
-        color = colores.get(obj.estado, 'gray')
-        return format_html(
-            '<span style="background-color: {}; color: white; padding: 3px 10px; border-radius: 3px;">{}</span>',
-            color,
-            obj.get_estado_display()
-        )
-    estado_badge.short_description = 'Estado'
+from .models import Document, UserProfile, DocumentRepository
 
 
 @admin.register(Document)
@@ -154,11 +105,3 @@ class DocumentRepositoryAdmin(admin.ModelAdmin):
             obj.get_estado_validacion_display()
         )
     estado_badge.short_description = 'Estado'
-
-#JCVC
-from django.contrib import admin
-from .models import Documento
-
-@admin.register(Documento)
-class DocumentoAdmin(admin.ModelAdmin):
-    list_display = ('tipo_documento', 'user', 'fecha_subida', 'archivo')

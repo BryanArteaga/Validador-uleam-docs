@@ -22,6 +22,9 @@ import {
   Users,
   ClipboardList,
   ChevronDown,
+  Folder,
+  ChevronRight,
+  FileText,
 } from "lucide-react"
 import {
   Bar,
@@ -75,7 +78,7 @@ import { cn } from "@/lib/utils"
 type PeriodKey = "semana" | "mes" | "año"
 type AlertTone = "success" | "warning"
 type ActivityStatus = "aprobado" | "rechazado" | "pendiente"
-type SectionId = "dashboard" | "validaciones" | "estadisticas" | "configuracion"
+type SectionId = "dashboard" | "validaciones" | "estadisticas" | "repositorio" | "configuracion"
 
 type QualitySession = {
   username?: string
@@ -91,6 +94,7 @@ const navItems: { id: SectionId; label: string; icon: typeof LayoutDashboard }[]
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "validaciones", label: "Validaciones", icon: ListChecks },
   { id: "estadisticas", label: "Estadísticas", icon: BarChart3 },
+  { id: "repositorio", label: "Repositorio", icon: Folder },
   { id: "configuracion", label: "Configuración", icon: Settings2 },
 ]
 
@@ -271,6 +275,35 @@ function QualityDashboardPageContent() {
   const [session, setSession] = useState<QualitySession>(null)
   const [period, setPeriod] = useState<PeriodKey>("mes")
   const [activeSection, setActiveSection] = useState<SectionId>("dashboard")
+  // Repositorio por carpetas (estructura simplificada y documentos de ejemplo)
+  const folderStructure = [
+    { id: "perfil", label: "Perfil de egreso", subs: ["Documentos", "Políticas", "Evidencias"] },
+    { id: "proyecto", label: "Proyecto curricular", subs: ["Proyecto", "Lineamientos", "Mejoras"] },
+    { id: "malla", label: "Malla curricular", subs: ["Mallas", "Aplicación", "Evaluación"] },
+    { id: "syllabus", label: "Syllabus", subs: ["Syllabus", "Políticas", "Difusión"] },
+    { id: "metodologia", label: "Metodología & Recursos", subs: ["Metodologías", "Recursos", "Registros"] },
+    { id: "practicas", label: "Prácticas formativas", subs: ["Planificación", "Instrumentos", "Resultados"] },
+    { id: "tac", label: "Tecnologías (TAC)", subs: ["Entornos", "Capacitación", "Resultados"] },
+  ]
+
+  const [selectedTopFolder, setSelectedTopFolder] = useState<string>(folderStructure[0].label)
+  const [selectedSubfolder, setSelectedSubfolder] = useState<string>(folderStructure[0].subs[0])
+
+  const [repositoryDocs, setRepositoryDocs] = useState(() => {
+    // documentos de ejemplo, sin necesidad de estar validados
+    return [
+      { id: 1, nombre: "memorando-contrato.pdf", carpeta: folderStructure[0].label, subcarpeta: folderStructure[0].subs[0], fecha_subida: "2026-05-01T09:15:00", estado_validacion: "aprobado", firmas_detectadas: 1, sellos_detectados: 0 },
+      { id: 2, nombre: "politica-seguimiento.pdf", carpeta: folderStructure[1].label, subcarpeta: folderStructure[1].subs[1], fecha_subida: "2026-04-20T11:05:00", estado_validacion: "pendiente", firmas_detectadas: 0, sellos_detectados: 0 },
+      { id: 3, nombre: "malla-2026.pdf", carpeta: folderStructure[2].label, subcarpeta: folderStructure[2].subs[0], fecha_subida: "2026-03-12T14:22:00", estado_validacion: "rechazado", firmas_detectadas: 0, sellos_detectados: 1 },
+      { id: 4, nombre: "syllabus-materia-x.pdf", carpeta: folderStructure[3].label, subcarpeta: folderStructure[3].subs[0], fecha_subida: "2026-02-28T08:00:00", estado_validacion: "aprobado", firmas_detectadas: 1, sellos_detectados: 1 },
+      { id: 5, nombre: "plan-practicas.pdf", carpeta: folderStructure[5].label, subcarpeta: folderStructure[5].subs[0], fecha_subida: "2026-01-15T10:30:00", estado_validacion: "aprobado", firmas_detectadas: 2, sellos_detectados: 0 },
+      { id: 6, nombre: "reporte-tac.pdf", carpeta: folderStructure[6].label, subcarpeta: folderStructure[6].subs[2], fecha_subida: "2026-04-02T16:40:00", estado_validacion: "pendiente", firmas_detectadas: 0, sellos_detectados: 0 },
+    ]
+  })
+
+  function isInSelectedFolder(doc: any, top: string, sub: string) {
+    return doc.carpeta === top && doc.subcarpeta === sub
+  }
   useEffect(() => {
     const stored = getStoredSession()
     const role = stored?.role || stored?.userRole
@@ -647,6 +680,176 @@ function QualityDashboardPageContent() {
                 </CardContent>
               </Card>
             </section>
+
+            <Card id="repositorio" className="border-slate-200 bg-white shadow-sm">
+              <CardHeader>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <CardTitle>Repositorio - Carpetas</CardTitle>
+                    <CardDescription>Explorador por carpetas y subcarpetas (vista por calidad)</CardDescription>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                  {/* Sidebar tree */}
+                  <aside className="md:col-span-1 border rounded-lg p-4 bg-slate-50">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Folder className="h-5 w-5 text-slate-700" />
+                      <span className="font-semibold text-slate-900">Repositorio institucional</span>
+                    </div>
+                    <div className="pl-2">
+                      {folderStructure.map((f) => (
+                        <div key={f.id} className="mb-2">
+                          <button
+                            onClick={() => {
+                              setSelectedTopFolder(f.label)
+                              setSelectedSubfolder(f.subs[0])
+                            }}
+                            className={`w-full text-left py-2 px-2 rounded hover:bg-slate-100 ${selectedTopFolder === f.label ? 'bg-slate-100 font-semibold' : ''}`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Folder className="h-4 w-4 text-slate-600" />
+                              <span>{f.label}</span>
+                            </div>
+                          </button>
+                          <div className="mt-1 pl-6">
+                            {f.subs.map((s) => (
+                              <button
+                                key={s}
+                                onClick={() => { setSelectedTopFolder(f.label); setSelectedSubfolder(s) }}
+                                className={`w-full text-left py-1 px-2 rounded text-sm hover:bg-slate-100 ${selectedTopFolder === f.label && selectedSubfolder === s ? 'bg-slate-100 font-medium' : ''}`}
+                              >
+                                <div className="flex items-center gap-2 text-slate-700">
+                                  <ChevronRight className="h-3 w-3" />
+                                  <span>{s}</span>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </aside>
+
+                  {/* Main explorer pane */}
+                  <section className="md:col-span-3">
+                    {/* Breadcrumbs */}
+                    <div className="flex items-center gap-2 text-sm text-slate-600 mb-4">
+                      <span className="text-slate-500">Repositorio institucional</span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                      <span className="font-medium">Carpetas</span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                      <span className="truncate max-w-xs font-semibold">{selectedTopFolder}</span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                      <span className="text-slate-700">{selectedSubfolder}</span>
+                    </div>
+
+                    {/* Controls and summary */}
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="text-sm text-slate-600">Resumen de la carpeta</div>
+                      <div className="flex items-center gap-2">
+                        <Button size="sm" variant="outline" onClick={() => { setRepositoryDocs([]) }}>Borrar todo</Button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mb-4">
+                      {(() => {
+                        const files = repositoryDocs.filter((d) => isInSelectedFolder(d, selectedTopFolder, selectedSubfolder))
+                        const total = files.length
+                        const aprobados = files.filter((f) => f.estado_validacion === 'aprobado').length
+                        const pendientes = files.filter((f) => f.estado_validacion === 'pendiente').length
+                        const rechazados = files.filter((f) => f.estado_validacion === 'rechazado').length
+                        return [
+                          { label: 'Total', value: total },
+                          { label: 'Aprobados', value: aprobados },
+                          { label: 'Pendientes', value: pendientes },
+                          { label: 'Rechazados', value: rechazados },
+                        ].map((m) => (
+                          <Card key={m.label} className="border-slate-200 bg-white/95 shadow-sm">
+                            <CardContent className="p-3">
+                              <p className="text-xs text-muted-foreground">{m.label}</p>
+                              <p className="text-xl font-semibold">{m.value}</p>
+                            </CardContent>
+                          </Card>
+                        ))
+                      })()}
+                    </div>
+
+                    {/* Charts and files list */}
+                    <div className="grid gap-4 lg:grid-cols-3">
+                      <div className="lg:col-span-1">
+                        <Card className="border-slate-200 bg-slate-50/70 shadow-none">
+                          <CardHeader>
+                            <CardTitle className="text-sm">Distribución por estado</CardTitle>
+                            <CardDescription className="text-xs">Carpeta: {selectedTopFolder} / {selectedSubfolder}</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <ChartContainer config={chartConfig} className="h-[180px] w-full">
+                              <PieChart>
+                                <Pie
+                                  data={(() => {
+                                    const files = repositoryDocs.filter((d) => isInSelectedFolder(d, selectedTopFolder, selectedSubfolder))
+                                    const a = files.filter((f) => f.estado_validacion === 'aprobado').length
+                                    const r = files.filter((f) => f.estado_validacion === 'rechazado').length
+                                    const p = files.filter((f) => f.estado_validacion === 'pendiente').length
+                                    return [
+                                      { name: 'Aprobados', value: a, fill: '#16a34a' },
+                                      { name: 'Rechazados', value: r, fill: '#dc2626' },
+                                      { name: 'Pendientes', value: p, fill: '#f59e0b' },
+                                    ]
+                                  })()}
+                                  dataKey="value"
+                                  nameKey="name"
+                                  innerRadius={40}
+                                  outerRadius={70}
+                                >
+                                  {(() => {
+                                    const data = [0,1,2]
+                                    return data.map((_, i) => <Cell key={i} fill={['#16a34a', '#dc2626', '#f59e0b'][i]} />)
+                                  })()}
+                                </Pie>
+                              </PieChart>
+                            </ChartContainer>
+                          </CardContent>
+                        </Card>
+                      </div>
+
+                      <div className="lg:col-span-2">
+                        <Card className="border-slate-200 bg-white shadow-sm">
+                          <CardHeader>
+                            <CardTitle>Archivos en {selectedSubfolder}</CardTitle>
+                            <CardDescription>Listado de archivos de ejemplo (no validados)</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            {repositoryDocs.filter((d) => isInSelectedFolder(d, selectedTopFolder, selectedSubfolder)).length === 0 ? (
+                              <div className="text-center py-12 text-slate-500">No hay documentos en esta subcarpeta</div>
+                            ) : (
+                              repositoryDocs
+                                .filter((d) => isInSelectedFolder(d, selectedTopFolder, selectedSubfolder))
+                                .map((doc) => (
+                                  <div key={doc.id} className="flex items-center justify-between gap-4 border rounded p-3 mb-2">
+                                    <div className="flex items-center gap-3">
+                                      <FileText className="h-6 w-6 text-slate-700" />
+                                      <div>
+                                        <div className="text-sm font-medium text-slate-900">{doc.nombre}</div>
+                                        <div className="text-xs text-slate-500">{new Date(doc.fecha_subida).toLocaleString('es-ES')}</div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-3">
+                                      <Badge className={doc.estado_validacion === 'aprobado' ? 'bg-emerald-500/15 text-emerald-700' : doc.estado_validacion === 'rechazado' ? 'bg-rose-500/15 text-rose-700' : 'bg-amber-500/15 text-amber-700'}>{doc.estado_validacion?.toUpperCase()}</Badge>
+                                    </div>
+                                  </div>
+                                ))
+                            )}
+                          </CardContent>
+                        </Card>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </CardContent>
+            </Card>
 
             <div id="configuracion" className="rounded-3xl border border-slate-200 bg-white px-4 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-950/80">
               <div className="flex items-center justify-between gap-4">

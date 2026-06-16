@@ -475,7 +475,7 @@ export default function TeacherDashboardPage() {
                 priority
               />
             </div>
-            <span className="hidden sm:inline">Formatos ULEAM - Docente</span>
+            <span className="hidden sm:inline">Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM</span>
           </button>
 
           <div className="flex items-center gap-4">

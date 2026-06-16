@@ -4,7 +4,7 @@ import { AboutUsSection } from '../components/about-us-section'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'ULEAM - Sistema de Validación de Documentos',
+  title: 'Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM',
   description: 'Sistema de validación de documentos - Aseguramiento de Calidad ULEAM',
   generator: 'v0.app',
   icons: {

@@ -3,7 +3,14 @@
 from django.conf import settings
 from django.db import migrations, models
 import django.db.models.deletion
-import documents.models
+
+
+def ruta_repositorio_uleam(instance, filename):
+    return 'repo/{}/{}/{}'.format(
+        f"{instance.user.first_name}.{instance.user.last_name}".lower(),
+        instance.tipo_documento.lower(),
+        filename
+    )
 
 
 class Migration(migrations.Migration):
@@ -20,7 +27,7 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('tipo_documento', models.CharField(max_length=50)),
                 ('estado', models.CharField(default='Procesando', max_length=20)),
-                ('archivo', models.FileField(upload_to=documents.models.ruta_repositorio_uleam)),
+                ('archivo', models.FileField(upload_to=ruta_repositorio_uleam)),
                 ('fecha_subida', models.DateTimeField(auto_now_add=True)),
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to=settings.AUTH_USER_MODEL)),
             ],

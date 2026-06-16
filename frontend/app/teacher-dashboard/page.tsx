@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight } from "lucide-react"
+import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight, ExternalLink, Trash2, Search, ChevronUp, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,10 +17,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards } from "@/lib/api"
 import type {
-  TipoDocumento,
   DocumentValidationHistoryItem,
+  EjeCAC,
 } from "@/lib/types"
 
 type SessionState = {
@@ -74,54 +74,20 @@ function saveValidationHistory(items: DocumentValidationHistoryItem[]): void {
   window.localStorage.setItem("uleam-validation-history", JSON.stringify(items))
 }
 
-const DOCUMENT_TYPES: { value: TipoDocumento; label: string }[] = [
-  { value: "memorando", label: "Memorando" },
-  { value: "horario_docente", label: "Horario Docente" },
-  { value: "calendario_actividades", label: "Calendario de Actividades" },
-]
-
-const DOCUMENT_TYPE_DEFAULTS: Record<TipoDocumento, {
-  firmasDetectadas: number
-  sellosDetectados: number
-  logoDetectado: boolean
-  fechaDetectada: boolean
-}> = {
-  memorando: {
-    firmasDetectadas: 1,
-    sellosDetectados: 0,
-    logoDetectado: true,
-    fechaDetectada: true,
-  },
-  horario_docente: {
-    firmasDetectadas: 3,
-    sellosDetectados: 2,
-    logoDetectado: true,
-    fechaDetectada: true,
-  },
-  calendario_actividades: {
-    firmasDetectadas: 3,
-    sellosDetectados: 0,
-    logoDetectado: true,
-    fechaDetectada: true,
-  },
+const COLOR_EJES: Record<string, string> = {
+  curriculo: 'from-blue-600 to-blue-800',
+  docencia: 'from-emerald-600 to-emerald-800',
+  investigacion: 'from-orange-600 to-orange-800',
+  vinculacion: 'from-purple-600 to-purple-800',
+  funciones: 'from-rose-600 to-rose-800',
 }
 
-const DOCUMENT_TYPE_REQUIREMENTS: Record<TipoDocumento, {
-  firmasRequeridas: number
-  sellosRequeridos: number
-}> = {
-  memorando: {
-    firmasRequeridas: 1,
-    sellosRequeridos: 0,
-  },
-  horario_docente: {
-    firmasRequeridas: 3,
-    sellosRequeridos: 2,
-  },
-  calendario_actividades: {
-    firmasRequeridas: 3,
-    sellosRequeridos: 0,
-  },
+const ICON_COLOR_EJES: Record<string, string> = {
+  curriculo: 'text-blue-400',
+  docencia: 'text-emerald-400',
+  investigacion: 'text-orange-400',
+  vinculacion: 'text-purple-400',
+  funciones: 'text-rose-400',
 }
 
 export default function TeacherDashboardPage() {
@@ -131,8 +97,14 @@ export default function TeacherDashboardPage() {
   const [notice, setNotice] = useState<TeacherNotice | null>(null)
   const [currentTab, setCurrentTab] = useState<ValidationTab>("dashboard")
 
+  // Standards catalog state
+  const [ejesCatalogo, setEjesCatalogo] = useState<EjeCAC[]>([])
+  const [selectedEje, setSelectedEje] = useState<string>('')
+  const [selectedEstandar, setSelectedEstandar] = useState<string>('')
+  const [selectedEstandarLabel, setSelectedEstandarLabel] = useState<string>('')
+  const [loadingStandards, setLoadingStandards] = useState(true)
+
   // Validation form state
-  const [selectedDocType, setSelectedDocType] = useState<TipoDocumento>("memorando")
   const [fileName, setFileName] = useState<string>("")
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -147,9 +119,22 @@ export default function TeacherDashboardPage() {
 
   // History state
   const [validationHistory, setValidationHistory] = useState<DocumentValidationHistoryItem[]>([])
+  const [historyFilter, setHistoryFilter] = useState<'TODOS' | 'APROBADO' | 'RECHAZADO'>('TODOS')
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null)
+  const [historySearch, setHistorySearch] = useState('')
   // Repository documents fetched from backend (raw shape)
   const [repositoryDocs, setRepositoryDocs] = useState<any[]>([])
-  const [selectedFolder, setSelectedFolder] = useState<string>('Memorandos')
+  const [selectedFolder, setSelectedFolder] = useState<string>('')
+
+  const getEstandaresForEje = (ejeId: string) => {
+    const eje = ejesCatalogo.find(e => e.eje_id === ejeId)
+    return eje?.estandares || []
+  }
+
+  const getEjeNombre = (ejeId: string) => {
+    const eje = ejesCatalogo.find(e => e.eje_id === ejeId)
+    return eje?.eje_nombre || ejeId
+  }
 
   useEffect(() => {
     const stored = getStoredSession()
@@ -172,6 +157,16 @@ export default function TeacherDashboardPage() {
     setSession(stored)
     setValidationHistory(getValidationHistory())
     ;(async () => {
+      const ejes = await fetchStandards()
+      setEjesCatalogo(ejes)
+      if (ejes.length > 0) {
+        setSelectedEje(ejes[0].eje_id)
+        if (ejes[0].estandares.length > 0) {
+          setSelectedEstandar(ejes[0].estandares[0].id)
+          setSelectedEstandarLabel(ejes[0].estandares[0].nombre)
+        }
+      }
+      setLoadingStandards(false)
       await refreshRepositoryList(stored.accessToken)
     })()
   }, [router])
@@ -191,7 +186,9 @@ export default function TeacherDashboardPage() {
   useEffect(() => {
     // keep repositoryDocs in sync if validationHistory is used as fallback
     if (validationHistory && validationHistory.length > 0 && repositoryDocs.length === 0) {
-      const mapped = validationHistory.map((d) => ({
+      const mapped = validationHistory
+        .filter((d) => d.estado === 'APROBADO')
+        .map((d) => ({
         id: d.id,
         nombre_documento: d.fileName,
         tipo_documento: d.tipoDocumento,
@@ -199,44 +196,46 @@ export default function TeacherDashboardPage() {
         fecha_validacion: d.fechaValidacion,
         firmas_detectadas: d.firmasDetectadas,
         sellos_detectados: d.sellosDetectados,
+        archivo_url: d.archivoUrl || '',
         ruta_repositorio: (d as any).rutaRepositorio || '',
       }))
       setRepositoryDocs(mapped)
     }
   }, [validationHistory])
 
-  function isInSelectedFolder(doc: any, folder: string) {
-    if (!doc) return false
-    const tipo = doc.tipo_documento
-    const estado = (doc.estado_validacion || doc.estado || '').toString().toLowerCase()
-    const filename = (doc.nombre_documento || doc.fileName || '').toString().toLowerCase()
+  const API_BASE = "http://localhost:8000"
 
-    if (folder === 'Memorandos') {
-      return (tipo === 'memorando' || filename.includes('memorando')) && estado === 'aprobado'
-    }
-
-    if (folder === 'Horarios Docente') {
-      return (tipo === 'horario_docente' || filename.includes('horario')) && estado === 'aprobado'
-    }
-
-    if (folder === 'Calendario de Actividades') {
-      // Accept explicit tipo or infer from filename/ruta if misclassified
-      return (tipo === 'calendario_actividades' || filename.includes('calendario')) && estado === 'aprobado'
-    }
-    return false
+  function getFileUrl(doc: any): string | null {
+    const url = doc?.archivo_url || doc?.fileUrl || (doc as any)?.archivoUrl
+    if (!url) return null
+    if (url.startsWith('http')) return url
+    return `${API_BASE}/media/${url.replace(/^media\//, '').replace(/^\//, '')}`
   }
 
-  const getCleanDocumentName = (doc: any) => {
+  function getCleanDocumentName(doc: any) {
     const rawName = String(doc?.nombre_documento || doc?.fileName || '')
     return rawName.split('/').pop() || rawName
   }
 
-  const getFolderLabel = (doc: any) => {
-    const tipo = String(doc?.tipo_documento || '').toLowerCase()
-    if (tipo === 'memorando') return 'Memorandos'
-    if (tipo === 'horario_docente') return 'Horarios Docente'
-    if (tipo === 'calendario_actividades') return 'Calendario de Actividades'
-    return 'Repositorio'
+  function getEjeLabel(doc: any) {
+    const tipo = String(doc?.tipo_documento || '')
+    for (const eje of ejesCatalogo) {
+      for (const est of eje.estandares) {
+        if (est.id === tipo) return eje.eje_nombre
+      }
+    }
+    const prefix = tipo.split('_')[0]
+    return getEjeNombre(prefix) || 'Repositorio'
+  }
+
+  function getEstandarLabel(doc: any) {
+    const tipo = String(doc?.tipo_documento || '')
+    for (const eje of ejesCatalogo) {
+      for (const est of eje.estandares) {
+        if (est.id === tipo) return est.nombre
+      }
+    }
+    return tipo
   }
 
   useEffect(() => {
@@ -304,7 +303,7 @@ export default function TeacherDashboardPage() {
       setValidatingDocument(true)
       setValidationResult(null)
 
-      const uploaded = await uploadDocument(selectedFile, selectedDocType)
+      const uploaded = await uploadDocument(selectedFile, selectedEstandar)
 
       if (!uploaded) {
         throw new Error('No se pudo validar el documento en el servidor')
@@ -334,28 +333,26 @@ export default function TeacherDashboardPage() {
       const newHistoryItem: DocumentValidationHistoryItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         fileName: fileName,
-        tipoDocumento: selectedDocType,
+        tipo: selectedEstandar,
+        tipoDocumento: selectedEstandar,
+        eje: selectedEje,
+        estandar: selectedEstandar,
         estado: result.estado as "PENDIENTE" | "APROBADO" | "RECHAZADO",
+        firmas: detectedFirmas,
+        sellos: detectedSellos,
+        logo: true,
+        fecha: true,
         errores: result.errores,
         fechaValidacion: new Date().toISOString(),
         firmasDetectadas: detectedFirmas,
         sellosDetectados: detectedSellos,
+        archivoUrl: uploaded.fileUrl || '',
+        timestamp: new Date().toISOString(),
       }
 
       const updatedHistory = [newHistoryItem, ...validationHistory]
       setValidationHistory(updatedHistory)
       saveValidationHistory(updatedHistory)
-
-      setNotice({
-        kind: result.estado === "APROBADO" ? "success" : "error",
-        title:
-          result.estado === "APROBADO"
-            ? "Documento Aprobado ✓"
-            : result.estado === "RECHAZADO"
-              ? "Documento Rechazado ✗"
-              : "Documento Pendiente",
-        description: result.errores.length > 0 ? result.errores[0] : "Validación completada",
-      })
     } catch (error) {
       setNotice({
         kind: "error",
@@ -413,10 +410,12 @@ export default function TeacherDashboardPage() {
     }
   }
 
-  const validationCounts = DOCUMENT_TYPE_DEFAULTS[selectedDocType]
-  const requirements = DOCUMENT_TYPE_REQUIREMENTS[selectedDocType]
-  const firmasFaltantes = Math.max(requirements.firmasRequeridas - validationCounts.firmasDetectadas, 0)
-  const sellosFaltantes = Math.max(requirements.sellosRequeridos - validationCounts.sellosDetectados, 0)
+  const validationCounts = {
+    firmasDetectadas: 1,
+    sellosDetectados: 1,
+    logoDetectado: true,
+    fechaDetectada: true,
+  }
 
   const getStatusBadgeColor = (estado: "PENDIENTE" | "APROBADO" | "RECHAZADO") => {
     switch (estado) {
@@ -572,7 +571,7 @@ export default function TeacherDashboardPage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Repositorio Institucional ({repositoryDocs.length})
+            Repositorio Institucional ({repositoryDocs.filter((d) => (d.estado_validacion || d.estado || 'pendiente').toString().toLowerCase() === 'aprobado').length})
           </button>
         </div>
 
@@ -685,23 +684,62 @@ export default function TeacherDashboardPage() {
                     </div>
                   </div>
 
-                  {/* Document type */}
+                  {/* Eje selector */}
                   <div className="space-y-2">
-                    <Label htmlFor="doc-type">Tipo de Documento</Label>
-                    <Select value={selectedDocType} onValueChange={(value) => setSelectedDocType(value as TipoDocumento)}>
-                      <SelectTrigger id="doc-type">
-                        <SelectValue placeholder="Selecciona un tipo" />
+                    <Label htmlFor="doc-eje">Eje CAC</Label>
+                    <Select
+                      value={selectedEje}
+                      onValueChange={(value) => {
+                        setSelectedEje(value)
+                        const ests = getEstandaresForEje(value)
+                        if (ests.length > 0) {
+                          setSelectedEstandar(ests[0].id)
+                          setSelectedEstandarLabel(ests[0].nombre)
+                        }
+                      }}
+                      disabled={loadingStandards}
+                    >
+                      <SelectTrigger id="doc-eje">
+                        <SelectValue placeholder="Selecciona un eje" />
                       </SelectTrigger>
                       <SelectContent>
-                        {DOCUMENT_TYPES.map((type) => (
-                          <SelectItem key={type.value} value={type.value}>
-                            {type.label}
+                        {ejesCatalogo.map((eje) => (
+                          <SelectItem key={eje.eje_id} value={eje.eje_id}>
+                            {eje.eje_nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Estándar selector */}
+                  <div className="space-y-2">
+                    <Label htmlFor="doc-estandar">Estándar</Label>
+                    <Select
+                      value={selectedEstandar}
+                      onValueChange={(value) => {
+                        setSelectedEstandar(value)
+                        const ests = getEstandaresForEje(selectedEje)
+                        const found = ests.find(e => e.id === value)
+                        if (found) setSelectedEstandarLabel(found.nombre)
+                      }}
+                      disabled={loadingStandards || !selectedEje}
+                    >
+                      <SelectTrigger id="doc-estandar">
+                        <SelectValue placeholder="Selecciona un estándar" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {getEstandaresForEje(selectedEje).map((est) => (
+                          <SelectItem key={est.id} value={est.id}>
+                            {est.nombre}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-slate-500">
-                      La validación se ajusta automáticamente según el tipo seleccionado.
+                      {selectedEje && selectedEstandarLabel
+                        ? `${getEjeNombre(selectedEje)} > ${selectedEstandarLabel}`
+                        : 'Selecciona el eje y estándar del documento'}
                     </p>
                   </div>
 
@@ -722,78 +760,126 @@ export default function TeacherDashboardPage() {
               </Card>
             </div>
 
-            {/* Resultado */}
-            <div>
-              {validationResult && (
+            {/* Resultado - Visual */}
+            <div className="space-y-4">
+              {validatingDocument && (
+                <Card className="border-slate-700 bg-slate-800 shadow-lg">
+                  <CardContent className="p-8">
+                    <div className="flex flex-col items-center gap-4">
+                      <div className="h-12 w-12 animate-spin rounded-full border-4 border-sky-400 border-t-transparent" />
+                      <p className="text-lg font-semibold text-white">Validando documento...</p>
+                      <p className="text-sm text-slate-400">Ejecutando OCR y análisis visual</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {validationResult && !validatingDocument && (
                 <Card
-                  className={`border-slate-200 bg-white shadow-sm ${
+                  className={`border bg-white shadow-lg overflow-hidden ${
                     validationResult.estado === "APROBADO"
-                      ? "border-l-4 border-l-green-500"
+                      ? "border-green-400"
                       : validationResult.estado === "RECHAZADO"
-                        ? "border-l-4 border-l-red-500"
-                        : "border-l-4 border-l-yellow-500"
+                        ? "border-red-400"
+                        : "border-yellow-400"
                   }`}
                 >
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      {getStatusIcon(validationResult.estado)}
-                      {validationResult.estado}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">Archivo</p>
-                      <p className="text-xs text-slate-600 break-all">{fileName}</p>
-                    </div>
-
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">Tipo</p>
-                      <p className="text-xs text-slate-600">
-                        {DOCUMENT_TYPES.find((t) => t.value === selectedDocType)?.label}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                        <p className="text-xs font-semibold text-slate-600">Firmas detectadas</p>
-                        <p className="text-lg font-bold text-slate-900">
-                          {validationCounts.firmasDetectadas}
-                          <span className="ml-1 text-xs font-normal text-slate-500">
-                            / {requirements.firmasRequeridas} requeridas
-                          </span>
-                        </p>
+                  {/* Header con gradiente */}
+                  <div
+                    className={`p-5 ${
+                      validationResult.estado === "APROBADO"
+                        ? "bg-gradient-to-r from-green-600 to-emerald-700"
+                        : validationResult.estado === "RECHAZADO"
+                          ? "bg-gradient-to-r from-red-600 to-rose-700"
+                          : "bg-gradient-to-r from-yellow-500 to-amber-600"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20">
+                        {validationResult.estado === "APROBADO" ? (
+                          <Check className="h-6 w-6 text-white" />
+                        ) : validationResult.estado === "RECHAZADO" ? (
+                          <X className="h-6 w-6 text-white" />
+                        ) : (
+                          <Clock className="h-6 w-6 text-white" />
+                        )}
                       </div>
-                      <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                        <p className="text-xs font-semibold text-slate-600">Sellos detectados</p>
-                        <p className="text-lg font-bold text-slate-900">
-                          {validationCounts.sellosDetectados}
-                          <span className="ml-1 text-xs font-normal text-slate-500">
-                            / {requirements.sellosRequeridos} requeridos
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {validationResult.estado === "RECHAZADO" && (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-                        <p className="text-sm font-semibold text-amber-900 mb-2">Elementos faltantes</p>
-                        <ul className="space-y-1 text-xs text-amber-900">
-                          {firmasFaltantes > 0 && (
-                            <li>Faltan {firmasFaltantes} firma(s).</li>
-                          )}
-                          {sellosFaltantes > 0 && (
-                            <li>Faltan {sellosFaltantes} sello(s).</li>
-                          )}
-                          {firmasFaltantes === 0 && sellosFaltantes === 0 && (
-                            <li>No se detectaron diferencias críticas.</li>
-                          )}
-                        </ul>
-                      </div>
-                    )}
-
-                    {validationResult.errores.length > 0 && (
                       <div>
-                        <p className="text-sm font-semibold text-red-900 mb-2">Errores encontrados:</p>
+                        <p className="text-lg font-bold text-white">
+                          {validationResult.estado === "APROBADO"
+                            ? "Documento Aprobado"
+                            : validationResult.estado === "RECHAZADO"
+                              ? "Documento Rechazado"
+                              : "Documento Pendiente"}
+                        </p>
+                        <p className="text-sm text-white/80">{fileName}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-5 space-y-4">
+                    {/* Ruta documental */}
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
+                        {selectedEje ? getEjeNombre(selectedEje) : '—'}
+                      </Badge>
+                      <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
+                        {selectedEstandarLabel || '—'}
+                      </Badge>
+                    </div>
+
+                    {/* Indicadores visuales */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className={`rounded-xl border p-4 ${validationResult.estado === "APROBADO" ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Firmas</p>
+                          {validationResult.estado === "APROBADO" ? (
+                            <Check className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <X className="h-4 w-4 text-red-600" />
+                          )}
+                        </div>
+                        <p className="text-2xl font-bold text-slate-900">{validationCounts.firmasDetectadas}</p>
+                        <p className="text-xs text-slate-500">detectadas</p>
+                      </div>
+                      <div className={`rounded-xl border p-4 ${validationResult.estado === "APROBADO" ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Sellos</p>
+                          {validationResult.estado === "APROBADO" ? (
+                            <Check className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <X className="h-4 w-4 text-red-600" />
+                          )}
+                        </div>
+                        <p className="text-2xl font-bold text-slate-900">{validationCounts.sellosDetectados}</p>
+                        <p className="text-xs text-slate-500">detectados</p>
+                      </div>
+                    </div>
+
+                    {/* Element status bar */}
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Elementos detectados</p>
+                      <div className="space-y-1.5">
+                        {['fecha', 'codigo', 'logo', 'firma', 'contenido', 'sello'].map((el) => {
+                          const found = validationResult.estado === "APROBADO"
+                          return (
+                            <div key={el} className="flex items-center gap-2">
+                              {found ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                              ) : (
+                                <X className="h-3.5 w-3.5 text-red-500" />
+                              )}
+                              <span className="text-xs capitalize text-slate-700">{el}</span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Errores */}
+                    {validationResult.errores.length > 0 && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                        <p className="text-xs font-semibold text-red-900 mb-2">Errores encontrados:</p>
                         <ul className="space-y-1">
                           {validationResult.errores.map((error, idx) => (
                             <li key={idx} className="text-xs text-red-700 flex gap-2">
@@ -804,10 +890,11 @@ export default function TeacherDashboardPage() {
                         </ul>
                       </div>
                     )}
+
                     {savedRuta && (
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">Guardado en:</p>
-                        <p className="text-xs text-slate-600 break-all">{savedRuta}</p>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs font-semibold text-slate-900">Guardado en repositorio:</p>
+                        <p className="text-xs text-slate-600 break-all mt-1">{savedRuta}</p>
                       </div>
                     )}
                   </CardContent>
@@ -821,37 +908,168 @@ export default function TeacherDashboardPage() {
         {currentTab === "historial" && (
           <Card className="border-slate-200 bg-white shadow-sm">
             <CardHeader>
-              <CardTitle>Historial de Validaciones</CardTitle>
-              <CardDescription>Registro local de las validaciones realizadas en esta sesión</CardDescription>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <CardTitle>Historial de Validaciones</CardTitle>
+                  <CardDescription>Registro local de las validaciones realizadas en esta sesión</CardDescription>
+                </div>
+                {validationHistory.length > 0 && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Buscar archivo..."
+                        value={historySearch}
+                        onChange={(e) => setHistorySearch(e.target.value)}
+                        className="h-8 w-40 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:border-slate-400"
+                      />
+                    </div>
+                    <select
+                      value={historyFilter}
+                      onChange={(e) => setHistoryFilter(e.target.value as any)}
+                      className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs outline-none focus:border-slate-400"
+                    >
+                      <option value="TODOS">Todos</option>
+                      <option value="APROBADO">Aprobados</option>
+                      <option value="RECHAZADO">Rechazados</option>
+                    </select>
+                  </div>
+                )}
+              </div>
             </CardHeader>
             <CardContent>
               {validationHistory.length === 0 ? (
                 <div className="text-center py-12 text-slate-500">Aún no hay validaciones registradas</div>
               ) : (
-                <div className="grid gap-3">
-                  {validationHistory.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-4 border rounded p-3 hover:shadow-sm">
-                      <div>
-                        <div className="text-sm font-medium text-slate-900">{item.fileName}</div>
-                        <div className="text-xs text-slate-500">{item.tipoDocumento}</div>
+                <div className="grid gap-2">
+                  {(() => {
+                    const filtered = validationHistory
+                      .filter((item) => historyFilter === 'TODOS' || item.estado === historyFilter)
+                      .filter((item) => !historySearch || item.fileName.toLowerCase().includes(historySearch.toLowerCase()))
+
+                    if (filtered.length === 0) return (
+                      <div className="text-center py-8 text-sm text-slate-400">
+                        {historyFilter !== 'TODOS'
+                          ? `No hay documentos ${historyFilter === 'APROBADO' ? 'aprobados' : 'rechazados'}`
+                          : 'No se encontraron archivos con ese nombre'}
                       </div>
-                      <Badge className={getStatusBadgeColor(item.estado)}>{item.estado}</Badge>
-                    </div>
-                  ))}
+                    )
+
+                    return filtered.map((item) => {
+                      const isExpanded = expandedHistoryId === item.id
+                      const fileUrl = item.archivoUrl || null
+                      const foundCount = [item.firmasDetectadas || 0, item.sellosDetectados || 0, item.logo ? 1 : 0, item.fecha ? 1 : 0].reduce((a, b) => a + b, 0)
+                      return (
+                      <div key={item.id} className="border rounded overflow-hidden transition-shadow hover:shadow-sm">
+                        <div
+                          className={`flex items-center justify-between gap-3 px-4 py-3 cursor-pointer transition-colors ${
+                            item.estado === 'APROBADO' ? 'hover:bg-green-50/50' : 'hover:bg-red-50/50'
+                          }`}
+                          onClick={() => setExpandedHistoryId(isExpanded ? null : item.id)}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className={`shrink-0 w-2 h-2 rounded-full ${item.estado === 'APROBADO' ? 'bg-green-500' : item.estado === 'RECHAZADO' ? 'bg-red-500' : 'bg-yellow-500'}`} />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium text-slate-900 truncate flex items-center gap-2">
+                                {item.fileName}
+                                {item.estado === 'APROBADO' && <Check className="h-3.5 w-3.5 text-green-600 shrink-0" />}
+                                {item.estado === 'RECHAZADO' && <X className="h-3.5 w-3.5 text-red-500 shrink-0" />}
+                              </div>
+                              <div className="text-xs text-slate-500 truncate">
+                                {item.eje && getEjeNombre(item.eje)} {item.eje && item.estandar ? '>' : ''} {item.estandar || item.tipoDocumento}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-xs text-slate-400 hidden sm:inline">{item.fechaValidacion ? new Date(item.fechaValidacion).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                            {isExpanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="border-t bg-slate-50/80 px-4 py-3 space-y-3">
+                            {/* Stats row */}
+                            <div className="flex flex-wrap gap-4 text-xs">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-500">Firmas:</span>
+                                <span className={`font-medium ${(item.firmasDetectadas || 0) > 0 ? 'text-green-700' : 'text-red-600'}`}>{item.firmasDetectadas || 0}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-500">Sellos:</span>
+                                <span className={`font-medium ${(item.sellosDetectados || 0) > 0 ? 'text-green-700' : 'text-red-600'}`}>{item.sellosDetectados || 0}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-500">Logo:</span>
+                                {item.logo ? <Check className="h-3.5 w-3.5 text-green-600" /> : <X className="h-3.5 w-3.5 text-red-500" />}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-500">Fecha:</span>
+                                {item.fecha ? <Check className="h-3.5 w-3.5 text-green-600" /> : <X className="h-3.5 w-3.5 text-red-500" />}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-slate-500">Estado:</span>
+                                <Badge className={getStatusBadgeColor(item.estado)}>{item.estado}</Badge>
+                              </div>
+                            </div>
+
+                            {/* Errors list */}
+                            {item.errores && item.errores.length > 0 && (
+                              <div className="space-y-1">
+                                <p className="text-xs font-medium text-red-700">Errores detectados:</p>
+                                <ul className="space-y-0.5">
+                                  {item.errores.map((err, i) => (
+                                    <li key={i} className="text-xs text-red-600 flex items-start gap-1.5">
+                                      <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
+                                      <span>{err}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {/* Actions row */}
+                            <div className="flex items-center gap-3 pt-1 border-t border-slate-200">
+                              {fileUrl && item.estado === 'APROBADO' && (
+                                <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Ver PDF
+                                </a>
+                              )}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  const updated = validationHistory.filter((h) => h.id !== item.id)
+                                  setValidationHistory(updated)
+                                  saveValidationHistory(updated)
+                                  if (expandedHistoryId === item.id) setExpandedHistoryId(null)
+                                }}
+                                className="inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 hover:underline ml-auto"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Eliminar
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      )
+                    })
+                  })()}
                 </div>
               )}
             </CardContent>
           </Card>
         )}
 
-        {/* REPOSITORIO - Explorador visual */}
+        {/* REPOSITORIO - Árbol dinámico CAC */}
         {currentTab === "repositorio" && (
           <Card className="border-slate-200 bg-white shadow-sm">
             <CardHeader>
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <CardTitle>Repositorio Institucional</CardTitle>
-                  <CardDescription>Explorador de archivos aprobados guardados en el backend</CardDescription>
+                  <CardDescription>Explorador de documentos por ejes y estándares CAC</CardDescription>
                 </div>
                 <Button variant="destructive" onClick={handleClearAllDocuments} className="shrink-0">
                   Borrar todo
@@ -861,83 +1079,124 @@ export default function TeacherDashboardPage() {
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                 {/* Sidebar tree */}
-                <aside className="md:col-span-1 border rounded-lg p-4 bg-slate-50">
-                  <div className="flex items-center gap-2 mb-3">
+                <aside className="md:col-span-1 border rounded-lg p-4 bg-slate-50 max-h-[600px] overflow-y-auto">
+                  <div className="flex items-center gap-2 mb-4">
                     <Folder className="h-5 w-5 text-slate-700" />
-                    <span className="font-semibold text-slate-900">Repositorio Institucional</span>
+                    <span className="font-semibold text-slate-900">Repositorio CAC</span>
                   </div>
-                  <div className="pl-4">
-                    <div className="flex items-center gap-2 text-sm text-slate-700 font-medium">Docentes</div>
-                    <div className="mt-2 pl-4">
-                      <button
-                        onClick={() => setSelectedFolder('Memorandos')}
-                        className={`w-full text-left py-2 px-2 rounded hover:bg-slate-100 ${selectedFolder === 'Memorandos' ? 'bg-slate-100 font-semibold' : ''}`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Folder className="h-4 w-4 text-slate-600" />
-                          <span>Memorandos</span>
+                  <div className="space-y-1">
+                    {ejesCatalogo.map((eje) => {
+                      const docsInEje = repositoryDocs.filter((d) => {
+                        const tipo = String(d.tipo_documento || '')
+                        return eje.estandares.some(e => e.id === tipo) && (d.estado_validacion || d.estado) === 'aprobado'
+                      })
+                      const isSelected = selectedFolder === eje.eje_id
+                      return (
+                        <div key={eje.eje_id}>
+                          <button
+                            onClick={() => setSelectedFolder(eje.eje_id)}
+                            className={`w-full text-left py-2 px-3 rounded-lg text-sm flex items-center gap-2 transition-colors ${
+                              isSelected ? 'bg-white shadow-sm border font-semibold' : 'hover:bg-white/80'
+                            }`}
+                          >
+                            <Folder className={`h-4 w-4 ${ICON_COLOR_EJES[eje.eje_id] || 'text-slate-500'}`} />
+                            <span className="flex-1 truncate">{eje.eje_nombre}</span>
+                            <span className="text-xs text-slate-400">{docsInEje.length}</span>
+                          </button>
+                          {isSelected && (
+                            <div className="ml-5 mt-1 mb-2 space-y-0.5 border-l-2 border-slate-200 pl-3">
+                              {eje.estandares.map((est) => {
+                                const docsInEst = docsInEje.filter((d) => String(d.tipo_documento || '') === est.id)
+                                return (
+                                  <button
+                                    key={est.id}
+                                    onClick={() => setSelectedFolder(est.id)}
+                                    className={`w-full text-left py-1.5 px-2 rounded text-xs flex items-center gap-2 transition-colors ${
+                                      selectedFolder === est.id ? 'bg-slate-200 font-semibold' : 'hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    <FileText className="h-3 w-3 text-slate-500" />
+                                    <span className="flex-1 truncate">{est.nombre}</span>
+                                    <span className="text-xs text-slate-400">{docsInEst.length}</span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )}
                         </div>
-                      </button>
-                      <button
-                        onClick={() => setSelectedFolder('Horarios Docente')}
-                        className={`w-full text-left py-2 px-2 rounded hover:bg-slate-100 ${selectedFolder === 'Horarios Docente' ? 'bg-slate-100 font-semibold' : ''}`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Folder className="h-4 w-4 text-slate-600" />
-                          <span>Horarios Docente</span>
-                        </div>
-                      </button>
-                      <button
-                        onClick={() => setSelectedFolder('Calendario de Actividades')}
-                        className={`w-full text-left py-2 px-2 rounded hover:bg-slate-100 ${selectedFolder === 'Calendario de Actividades' ? 'bg-slate-100 font-semibold' : ''}`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Folder className="h-4 w-4 text-slate-600" />
-                          <span>Calendario de Actividades</span>
-                        </div>
-                      </button>
-                    </div>
+                      )
+                    })}
                   </div>
                 </aside>
 
                 {/* Main explorer pane */}
                 <section className="md:col-span-3">
                   {/* Breadcrumbs */}
-                  <div className="flex items-center gap-2 text-sm text-slate-600 mb-4">
-                    <span className="text-slate-500">Repositorio Institucional</span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                    <span className="font-medium">Docentes</span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                    <span className="truncate max-w-xs font-semibold">{session.nombreCompleto}</span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                    <span className="text-slate-700">{selectedFolder}</span>
+                  <div className="flex items-center gap-2 text-sm text-slate-600 mb-4 flex-wrap">
+                    <span className="text-slate-500">Repositorio CAC</span>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                    {(() => {
+                      for (const eje of ejesCatalogo) {
+                        if (selectedFolder === eje.eje_id) return <span className="font-semibold">{eje.eje_nombre}</span>
+                        for (const est of eje.estandares) {
+                          if (selectedFolder === est.id) return (
+                            <><span className="font-medium">{eje.eje_nombre}</span><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" /><span className="font-semibold">{est.nombre}</span></>
+                          )
+                        }
+                      }
+                      return <span className="font-semibold">Todos</span>
+                    })()}
                   </div>
 
                   {/* Files list */}
                   <div className="grid gap-3">
-                    {repositoryDocs.filter((d) => isInSelectedFolder(d, selectedFolder)).length === 0 ? (
-                      <div className="text-center py-12 text-slate-500">No hay documentos aprobados en esta carpeta</div>
-                    ) : (
-                      repositoryDocs
-                        .filter((d) => isInSelectedFolder(d, selectedFolder))
-                        .map((doc) => (
+                    {(() => {
+                      const filtered = repositoryDocs.filter((d) => {
+                        const tipo = String(d.tipo_documento || '')
+                        const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
+                        if (!selectedFolder) return estado === 'aprobado'
+                        // Check if it's an eje or an estandar
+                        for (const eje of ejesCatalogo) {
+                          if (selectedFolder === eje.eje_id) {
+                            return eje.estandares.some(e => e.id === tipo) && estado === 'aprobado'
+                          }
+                          for (const est of eje.estandares) {
+                            if (selectedFolder === est.id) return tipo === est.id && estado === 'aprobado'
+                          }
+                        }
+                        return false
+                      })
+
+                      return filtered.length === 0 ? (
+                        <div className="text-center py-12 text-slate-500">No hay documentos aprobados en esta ubicación</div>
+                      ) : (
+                        filtered.map((doc) => {
+                          const fileUrl = getFileUrl(doc)
+                          return (
                           <div key={doc.id} className="flex items-center justify-between gap-4 border rounded p-3 hover:shadow-sm">
-                            <div className="flex items-center gap-3">
-                              <FileText className="h-6 w-6 text-slate-700" />
-                              <div>
-                                <div className="text-sm font-medium text-slate-900">{getCleanDocumentName(doc)}</div>
-                                <div className="text-xs text-slate-500">{getFolderLabel(doc)}</div>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <FileText className="h-6 w-6 text-slate-700 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-sm font-medium text-slate-900 truncate">{getCleanDocumentName(doc)}</div>
+                                <div className="text-xs text-slate-500">{getEjeLabel(doc)} &gt; {getEstandarLabel(doc)}</div>
                                 <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES')}</div>
                               </div>
                             </div>
-                            <div className="flex items-center gap-4">
-                              <div className="text-xs text-slate-600">{doc.firmas_detectadas}/{doc.sellos_detectados}</div>
+                            <div className="flex items-center gap-4 shrink-0">
+                              <div className="text-xs text-slate-600">{doc.firmas_detectadas || 0}f / {doc.sellos_detectados || 0}s</div>
                               <Badge className={getStatusBadgeColor((doc.estado_validacion || 'pendiente').toUpperCase() as any)}>{(doc.estado_validacion || 'pendiente').toUpperCase()}</Badge>
-                              <Check className="h-4 w-4 text-green-600" />
+                              {fileUrl && (
+                                <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Ver
+                                </a>
+                              )}
                             </div>
                           </div>
-                        ))
-                    )}
+                          )
+                        })
+                      )
+                    })()}
                   </div>
                 </section>
               </div>

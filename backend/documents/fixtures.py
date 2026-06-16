@@ -2,66 +2,83 @@
 Fixture para cargar plantillas iniciales de validación
 """
 
-TEMPLATES = [
-    {
-        "nombre": "Calendario de Labores",
-        "descripcion": "Calendario de labores y actividades académicas (períodos ordinario/extraordinario)",
-        "tipo_documento": "ambos",
-        "permitir_sin_ocr": True,
-        "activa": True,
-        "elementos_requeridos": {
-            "fecha": ["fecha", "agosto", "septiembre", "enero", "febrero", "marzo", "octubre", "noviembre", "diciembre", "julio", "junio", "mayo"],
-            "titulo": ["calendario", "labores", "actividades", "académico"],
-            "periodo": ["2024", "2025", "2026", "periodo", "ordinario"],
-            "contenido": ["lunes", "martes", "miércoles", "jueves", "viernes", "actividad", "evaluación", "matrícula"],
-            "codigo": ["PAA-01", "codigo", "código", "documento"]
-        },
-        "elementos_criticos": ["codigo", "fecha", "titulo"],  # Al menos estos 3
-        "minimo_elementos": 4  # Requiere al menos 4 elementos
-    },
-    {
-        "nombre": "Horario del Docente",
-        "descripcion": "Horario de asignación de docentes (detecta automáticamente si es digital o escaneado)",
-        "tipo_documento": "ambos",
-        "permitir_sin_ocr": True,
-        "activa": True,
-        "elementos_requeridos": {
-            "horario": ["horario", "hora", "time", "lunes", "martes", "miércoles"],
-            "docente": ["profesor", "docente", "instructor", "maestro", "dr.", "lic.", "ing."],
-            "asignatura": ["asignatura", "curso", "materia", "subject", "cátedra"],
-            "periodo": ["2024", "2025", "2026", "periodo", "semestre"],
-            "firma": ["firma", "firmado", "rúbrica"]
-        },
-        "elementos_criticos": ["docente", "asignatura", "hora"],
-        "minimo_elementos": 4
-    },
-    {
-        "nombre": "Solicitud de Prácticas Preprofesionales",
-        "descripcion": "Solicitud para prácticas preprofesionales y pasantías (código PAP-01-F-006)",
-        "tipo_documento": "ambos",
-        "permitir_sin_ocr": True,
-        "activa": True,
-        "elementos_requeridos": {
-            "codigo": ["PAP-01", "codigo", "código"],
-            "titulo": ["solicitud", "prácticas", "pasantías", "preprofesionales"],
-            "fecha": ["fecha", "de 202", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
-            "estudiante": ["estudiante", "nombre", "semestre", "carrera", "ingeneria", "software"],
-            "cedula": ["cedula", "cédula", "identidad", "ci", "ruc"],
-            "periodo": ["2026", "2025", "2024", "periodo académico", "2026-"],
-            "firma": ["firma", "firmado", "rúbrica", "signed", "signature"]  # Solo firma del ESTUDIANTE
-        },
-        "elementos_criticos": ["codigo", "fecha", "estudiante", "cedula", "firma"],  # Críticos: código, fecha, estudiante, cédula, FIRMA DEL ESTUDIANTE
-        "minimo_elementos": 5  # Requiere 5 de 6 (estricto pero realista)
-    }
+GENERIC_ELEMENTOS = {
+    "fecha": ["fecha", "date", "fecha de", "del", "al", "agosto", "septiembre", "enero", "febrero", "marzo", "junio", "julio", "octubre", "noviembre", "diciembre"],
+    "codigo": ["codigo", "code", "documento", "doc", "PAA", "PGA", "OCS", "PAA-"],
+    "logo": ["uleam", "logo", "universidad", "escuela", "universidad técnica", "técnica del estado"],
+    "firma": ["firma", "signature", "signed", "firmado", "rúbrica", "licenciado", "abogado", "rector", "vicerrector"],
+    "contenido": ["contenido", "content", "actividades", "académico", "asignatura", "docente", "estudiante", "carrera"],
+    "sello": ["sello", "seal", "stamp", "timbre", "oficial", "autenticidad"]
+}
+
+CATALOGO_FIXTURE = [
+    ("Currículo", [
+        ("curriculo_perfil_egreso", "Perfil de Egreso"),
+        ("curriculo_proyecto_curricular", "Proyecto Curricular"),
+        ("curriculo_malla_curricular", "Malla Curricular"),
+        ("curriculo_syllabus", "Syllabus"),
+        ("curriculo_metodologia_recursos", "Metodología y Recursos de Aprendizaje"),
+        ("curriculo_practicas_formativas", "Escenarios de Prácticas Formativas"),
+        ("curriculo_tac", "Tecnologías para el Aprendizaje (TAC)"),
+    ]),
+    ("Docencia", [
+        ("docencia_afinidad", "Afinidad del Personal Académico"),
+        ("docencia_titular_permanente", "Personal Académico Titular Permanente"),
+        ("docencia_evaluacion_desempeno", "Evaluación Integral del Desempeño"),
+        ("docencia_tutorias", "Sistema de Tutorías Académicas"),
+        ("docencia_habilidades_blandas", "Habilidades Blandas"),
+        ("docencia_seguimiento_aprendizaje", "Seguimiento Resultados de Aprendizaje"),
+        ("docencia_tasa_desercion", "Tasa de Deserción"),
+        ("docencia_tasa_titulacion", "Tasa de Titulación de Grado"),
+        ("docencia_seguimiento_graduados", "Seguimiento a Graduados"),
+        ("docencia_exito_graduados", "Éxito de los Graduados"),
+    ]),
+    ("Investigación e Innovación", [
+        ("investigacion_gestion", "Gestión de la Investigación e Innovación"),
+        ("investigacion_produccion", "Producción Académica"),
+        ("investigacion_interdisciplinariedad", "Interdisciplinariedad"),
+    ]),
+    ("Vinculación con la Sociedad", [
+        ("vinculacion_planificacion", "Planificación y Gestión"),
+        ("vinculacion_transferencia", "Transferencia de Tecnología y Conocimiento"),
+        ("vinculacion_practicas", "Prácticas Preprofesionales"),
+    ]),
+    ("Funciones", [
+        ("funciones_planificacion", "Planificación Académica y Administrativa"),
+        ("funciones_calidad", "Aseguramiento de la Calidad"),
+        ("funciones_etica", "Ética, Transparencia e Integridad"),
+        ("funciones_internacionalizacion", "Internacionalización y Movilidad"),
+        ("funciones_infraestructura", "Gestión de Infraestructura Física y Tecnológica"),
+        ("funciones_ambientes_aprendizaje", "Ambientes de Aprendizaje"),
+        ("funciones_herramientas_pedagogicas", "Herramientas Pedagógicas"),
+        ("funciones_acervo_bibliografico", "Gestión del Acervo y Recursos Bibliográficos"),
+    ]),
 ]
 
+TEMPLATES = []
+for eje_nombre, estandares in CATALOGO_FIXTURE:
+    for estandar_id, estandar_nombre in estandares:
+        nombre_template = estandar_id
+        TEMPLATES.append({
+            "nombre": nombre_template,
+            "descripcion": f"Validación de {estandar_nombre} - Eje {eje_nombre}",
+            "tipo_documento": "ambos",
+            "permitir_sin_ocr": True,
+            "activa": True,
+            "min_firmas": 1,
+            "min_sellos": 1,
+            "requiere_logo": True,
+            "requiere_fecha": True,
+            "elementos_requeridos": dict(GENERIC_ELEMENTOS),
+            "elementos_criticos": ["fecha", "codigo", "contenido"],
+            "minimo_elementos": 4
+        })
+
+
 def load_templates():
-    """Carga las plantillas iniciales en la BD"""
+    """Carga las plantillas en la BD"""
     from documents.models import FormatTemplate
-    
-    # Primero, eliminar la plantilla antigua si existe (migración)
-    FormatTemplate.objects.filter(nombre="Horario del Docente - Escaneado").delete()
-    
+
     for template_data in TEMPLATES:
         obj, created = FormatTemplate.objects.get_or_create(
             nombre=template_data["nombre"],
@@ -70,22 +87,29 @@ def load_templates():
                 "tipo_documento": template_data["tipo_documento"],
                 "permitir_sin_ocr": template_data["permitir_sin_ocr"],
                 "activa": template_data["activa"],
+                "min_firmas": template_data["min_firmas"],
+                "min_sellos": template_data["min_sellos"],
+                "requiere_logo": template_data["requiere_logo"],
+                "requiere_fecha": template_data["requiere_fecha"],
                 "elementos_requeridos": template_data["elementos_requeridos"],
             }
         )
-        # Guardar metadatos adicionales
         obj.elementos_requeridos = template_data["elementos_requeridos"]
-        # Guardar elementos críticos en metadata
         if "elementos_criticos" in template_data:
             obj.elementos_requeridos["__elementos_criticos__"] = template_data["elementos_criticos"]
         if "minimo_elementos" in template_data:
             obj.elementos_requeridos["__minimo_elementos__"] = template_data["minimo_elementos"]
+        obj.min_firmas = template_data["min_firmas"]
+        obj.min_sellos = template_data["min_sellos"]
+        obj.requiere_logo = template_data["requiere_logo"]
+        obj.requiere_fecha = template_data["requiere_fecha"]
         obj.save()
-        
+
         if created:
             print(f"✅ Plantilla creada: {obj.nombre}")
         else:
             print(f"🔄 Plantilla actualizada: {obj.nombre}")
+
 
 if __name__ == "__main__":
     load_templates()

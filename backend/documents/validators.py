@@ -91,6 +91,17 @@ class DocumentValidator:
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower() if text else ""
             
+            # DETECCIÓN VISUAL: firmas, sellos, logo, fecha
+            firmas_detectadas = DocumentValidator._detect_signatures(image)
+            sellos_detectados = DocumentValidator._detect_stamps(image)
+            logo_detectado = DocumentValidator._detect_logo(image)
+            fecha_detectada = DocumentValidator._detect_date_in_text(text)
+            
+            element_status['firmas_detectadas'] = firmas_detectadas
+            element_status['sellos_detectados'] = sellos_detectados
+            element_status['logo_detectado'] = logo_detectado
+            element_status['fecha_detectada'] = fecha_detectada
+            
             # VALIDACIÓN INTELIGENTE:
             # Primero, validar estructura del documento
             has_content = DocumentValidator._validate_document_structure(image)
@@ -230,6 +241,12 @@ class DocumentValidator:
             image = images[0]
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
+
+            # Visual detection: firmas, sellos, logo, fecha
+            element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
+            element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
+            element_status['logo_detectado'] = DocumentValidator._detect_logo(image)
+            element_status['fecha_detectada'] = DocumentValidator._detect_date_in_text(text)
             
             # Validate each required element using fuzzy matching
             fuzzy_cutoff = 0.5
@@ -329,6 +346,12 @@ class DocumentValidator:
             # Extract text using OCR
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
+
+            # Visual detection: firmas, sellos, logo, fecha
+            element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
+            element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
+            element_status['logo_detectado'] = DocumentValidator._detect_logo(image)
+            element_status['fecha_detectada'] = DocumentValidator._detect_date_in_text(text)
             
             # Skip codigo requirement for some document types later if needed (handled after fuzzy checks)
             
@@ -373,6 +396,122 @@ class DocumentValidator:
         except Exception as e:
             return False, [f'Error al procesar imagen: {str(e)}'], {}
     
+    @staticmethod
+    def _detect_signatures(image: Image.Image) -> int:
+        """
+        Detect and count handwritten/digital signatures by analyzing
+        the lower third of the document for dense dark ink clusters.
+        """
+        try:
+            width, height = image.size
+            y_start = int(height * 0.6)
+            signature_area = image.crop((0, y_start, width, height))
+            grayscale = signature_area.convert('L')
+
+            dark_threshold = 150
+            sw, sh = grayscale.size
+
+            band_height = max(1, sh // 20)
+            signatures = 0
+            in_signature = False
+
+            pixels = list(grayscale.getdata())
+
+            for band_idx in range(0, sh, band_height):
+                y1 = band_idx
+                y2 = min(band_idx + band_height, sh)
+                band_pixels = []
+                for y in range(y1, y2):
+                    start = y * sw
+                    end = start + sw
+                    band_pixels.extend(pixels[start:end])
+                dark = sum(1 for p in band_pixels if p < dark_threshold)
+                dark_ratio = dark / len(band_pixels) if band_pixels else 0
+
+                if dark_ratio > 0.05:
+                    if not in_signature:
+                        signatures += 1
+                        in_signature = True
+                else:
+                    in_signature = False
+
+            return min(signatures, 5)
+        except Exception:
+            return 0
+
+    @staticmethod
+    def _detect_stamps(image: Image.Image) -> int:
+        """
+        Detect and count stamps/seals by looking for reddish or colored regions.
+        """
+        try:
+            width, height = image.size
+            rgb = image.convert('RGB')
+            pixels = list(rgb.getdata())
+
+            stamp_pixels = 0
+            for r, g, b in pixels:
+                is_red = r > 150 and g < 120 and b < 120
+                is_blue = b > 150 and r < 120 and g < 120
+                if is_red or is_blue:
+                    stamp_pixels += 1
+
+            total = len(pixels)
+            stamp_ratio = stamp_pixels / total if total > 0 else 0
+
+            if stamp_ratio > 0.05:
+                return 2
+            elif stamp_ratio > 0.02:
+                return 1
+            return 0
+        except Exception:
+            return 0
+
+    @staticmethod
+    def _detect_logo(image: Image.Image) -> bool:
+        """
+        Detect ULEAM logo in the top portion of the document.
+        Looks for greenish pixels (ULEAM institutional green #006838).
+        """
+        try:
+            width, height = image.size
+            logo_area = image.crop((0, 0, width, int(height * 0.25)))
+            rgb = logo_area.convert('RGB')
+            pixels = list(rgb.getdata())
+
+            green_pixels = 0
+            for r, g, b in pixels:
+                is_green = g > 100 and r < g and b < g
+                if is_green:
+                    green_pixels += 1
+
+            green_ratio = green_pixels / len(pixels) if pixels else 0
+            return green_ratio > 0.02
+        except Exception:
+            return False
+
+    @staticmethod
+    def _detect_date_in_text(text: str) -> bool:
+        """
+        Check if text contains date patterns (dd de mes de aaaa, dd/mm/aaaa, etc.)
+        """
+        if not text:
+            return False
+        text_lower = text.lower()
+        date_patterns = [
+            r'\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+de\s+\d{4}',
+            r'\d{1,2}/\d{1,2}/\d{2,4}',
+            r'\d{4}-\d{2}-\d{2}',
+            r'\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+del?\s+\d{4}',
+        ]
+        for pattern in date_patterns:
+            if re.search(pattern, text_lower):
+                return True
+        months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+        if any(m in text_lower for m in months) and re.search(r'\d{4}', text):
+            return True
+        return False
+
     @staticmethod
     def _extract_text_from_image(image: Image.Image) -> str:
         """Extract text from image using OCR"""
@@ -475,14 +614,16 @@ class DocumentValidator:
             'logo': 'Logo de la Universidad ULEAM',
             'firma': 'Firma (digital o escrita)',
             'contenido': 'Contenido válido del documento',
-            'sello': 'Sello oficial de la Universidad'
+            'sello': 'Sello oficial de la Universidad',
+            'firmas_insuficientes': 'Número insuficiente de firmas',
+            'sellos_insuficientes': 'Número insuficiente de sellos',
         }
-        
+
         if not missing_elements:
             return "Documento válido"
-        
+
         missing_names = [element_names.get(elem, elem) for elem in missing_elements]
-        
+
         if len(missing_names) == 1:
             return f"Falta: {missing_names[0]}"
         else:

@@ -137,9 +137,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     template = None
             
             if template:
+                standard_id = document.plantilla_nombre or template.nombre
                 template_data = {
                     'elementos_requeridos': template.elementos_requeridos,
-                    'permitir_sin_ocr': template.permitir_sin_ocr
+                    'permitir_sin_ocr': template.permitir_sin_ocr,
+                    'tipo_documento': template.tipo_documento,
                 }
                 if '__elementos_criticos__' in template.elementos_requeridos:
                     template_data['elementos_criticos'] = template.elementos_requeridos['__elementos_criticos__']
@@ -149,13 +151,13 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 is_valid, missing_elements, element_status = DocumentValidator.validate_with_template(
                     file_path,
                     template_data,
-                    tipo_documento=(template.tipo_documento if template else None)
+                    tipo_documento=standard_id
                 )
             else:
                 file_extension = os.path.splitext(file_path)[1].lower()
                 
                 if file_extension == '.pdf':
-                    is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path, tipo_documento=(template.tipo_documento if template else None))
+                    is_valid, missing_elements, element_status = DocumentValidator.validate_pdf(file_path)
                 elif file_extension in ['.jpg', '.jpeg', '.png', '.gif']:
                     is_valid, missing_elements, element_status = DocumentValidator.validate_image(file_path)
                 else:
@@ -163,44 +165,10 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     document.razon_rechazo = f'Formato no soportado: {file_extension}'
                     document.save()
                     return
-            
-            # POST-VALIDACIÓN: verificar conteos contra template
-            min_firmas_required = getattr(template, 'min_firmas', 0) if template else 0
-            min_sellos_required = getattr(template, 'min_sellos', 0) if template else 0
-            requiere_logo = getattr(template, 'requiere_logo', False) if template else False
-            requiere_fecha = getattr(template, 'requiere_fecha', False) if template else False
-            firmas_detectadas = 0
-            sellos_detectados = 0
-            logo_detectado = False
-            fecha_detectada = False
 
-            if template and isinstance(element_status, dict):
-                firmas_detectadas = element_status.get('firmas_detectadas', 0)
-                sellos_detectados = element_status.get('sellos_detectados', 0)
-                logo_detectado = element_status.get('logo_detectado', False)
-                fecha_detectada = element_status.get('fecha_detectada', False)
-
-                if min_firmas_required > 0 and firmas_detectadas < min_firmas_required:
-                    is_valid = False
-                    m = 'firmas_insuficientes'
-                    if m not in missing_elements:
-                        missing_elements.append(m)
-
-                if min_sellos_required > 0 and sellos_detectados < min_sellos_required:
-                    is_valid = False
-                    m = 'sellos_insuficientes'
-                    if m not in missing_elements:
-                        missing_elements.append(m)
-
-                if requiere_logo and not logo_detectado:
-                    is_valid = False
-                    if 'logo' not in missing_elements:
-                        missing_elements.append('logo')
-
-                if requiere_fecha and not fecha_detectada:
-                    is_valid = False
-                    if 'fecha' not in missing_elements:
-                        missing_elements.append('fecha')
+            # Extract visual counts from element_status for diffs
+            firmas_detectadas = element_status.get('firmas_detectadas', 0) if isinstance(element_status, dict) else 0
+            sellos_detectados = element_status.get('sellos_detectados', 0) if isinstance(element_status, dict) else 0
 
             if is_valid:
                 document.estado = 'aprobado'

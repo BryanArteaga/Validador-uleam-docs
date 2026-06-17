@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken } from "@/lib/api"
 import type {
   DocumentValidationHistoryItem,
   EjeCAC,
@@ -167,13 +167,13 @@ export default function TeacherDashboardPage() {
         }
       }
       setLoadingStandards(false)
-      await refreshRepositoryList(stored.accessToken)
+      await refreshRepositoryList()
     })()
   }, [router])
 
-  const refreshRepositoryList = async (accessToken: string) => {
+  const refreshRepositoryList = async () => {
     try {
-      const docs = await getRepositoryList(accessToken)
+      const docs = await getRepositoryList()
       setRepositoryDocs(docs || [])
       return docs || []
     } catch (e) {
@@ -319,7 +319,7 @@ export default function TeacherDashboardPage() {
       setValidationResult(result)
 
       if (result.estado === "APROBADO") {
-        const latestRepoDocs = await refreshRepositoryList(session.accessToken)
+        const latestRepoDocs = await refreshRepositoryList()
         const approvedRepo = latestRepoDocs.find((doc: any) => String(doc.nombre_documento || doc.fileName || '').includes(fileName))
         const ruta = approvedRepo?.ruta_repositorio || approvedRepo?.rutaRepositorio || uploaded.fileUrl || null
         if (ruta) setSavedRuta(ruta)
@@ -374,19 +374,10 @@ export default function TeacherDashboardPage() {
   }
 
   const handleClearAllDocuments = async () => {
-    if (!session?.accessToken) {
-      setNotice({
-        kind: "error",
-        title: "Error de autenticación",
-        description: "Inicia sesión nuevamente",
-      })
-      return
-    }
-
     const confirmed = window.confirm("¿Seguro que deseas borrar todo el historial y el repositorio institucional de este usuario?")
     if (!confirmed) return
 
-    const ok = await clearDocumentHistory(session.accessToken)
+    const ok = await clearDocumentHistory()
     if (ok) {
       setValidationHistory([])
       setRepositoryDocs([])
@@ -400,7 +391,7 @@ export default function TeacherDashboardPage() {
         title: "Limpieza completa",
         description: "Se eliminaron el historial y los documentos del repositorio.",
       })
-      await refreshRepositoryList(session.accessToken)
+      await refreshRepositoryList()
     } else {
       setNotice({
         kind: "error",

@@ -459,35 +459,37 @@ export default function TeacherDashboardPage() {
     <main className="min-h-screen bg-slate-50">
       {/* Header */}
       <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
-        <div className="mx-auto flex items-center justify-between px-4 py-4 max-w-7xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between pl-6 pr-4 py-1.5 sm:pl-8">
           <button
             onClick={() => setCurrentTab("dashboard")}
-            className="flex items-center gap-3 text-xl font-bold text-white hover:text-sky-100"
+            className="flex items-center gap-2 text-left text-white hover:text-sky-100"
           >
-            <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1.5">
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg bg-transparent p-0.5 sm:h-12 sm:w-12">
               <Image
                 src="/uleam-eloy.png"
                 alt="ULEAM"
-                width={80}
-                height={80}
+                width={48}
+                height={48}
                 className="h-full w-full object-contain"
                 priority
               />
             </div>
-            <span className="hidden sm:inline">Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM</span>
+            <span className="hidden max-w-[16rem] text-xs font-semibold leading-tight sm:inline sm:text-sm">
+              Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM
+            </span>
           </button>
 
           <div className="flex items-center gap-4">
             <div className="relative">
               <button
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
-                className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white hover:bg-white/15"
+                className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2 py-1.5 text-sm font-medium text-white hover:bg-white/15"
               >
-                <div className="h-8 w-8 rounded-full bg-white/15 flex items-center justify-center text-xs font-bold text-white">
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-[11px] font-bold text-white">
                   {session?.nombreCompleto.charAt(0).toUpperCase()}
                 </div>
-                <span className="hidden max-w-[150px] truncate sm:inline">{session?.nombreCompleto}</span>
-                <ChevronDown className="h-4 w-4" />
+                <span className="hidden max-w-[140px] truncate text-xs sm:inline">{session?.nombreCompleto}</span>
+                <ChevronDown className="h-3.5 w-3.5" />
               </button>
 
               {showProfileMenu && (

@@ -143,7 +143,7 @@ export default function Dashboard() {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-slate-500 text-sm">
-                    {new Date(file.fecha_subida).toLocaleString('es-EC')}
+                    {new Date(file.fecha_subida).toLocaleString('es-EC', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </td>
                 </tr>
               ))

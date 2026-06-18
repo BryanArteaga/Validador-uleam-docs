@@ -180,6 +180,18 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 document.razon_rechazo = DocumentValidator.get_validation_message(missing_elements)
                 document.elemento_status = element_status
 
+                std_id = standard_id or ''
+                std_rules = {}
+                try:
+                    from documents.validators import get_cac_standards
+                    std_rules = get_cac_standards().get(std_id, {})
+                except Exception:
+                    pass
+                std_visual = std_rules.get('visual', {})
+                firmas_zones = element_status.get('firmas_zones', 0) if isinstance(element_status, dict) else 0
+                min_firmas_required = std_visual.get('min_firmas', 0)
+                min_sellos_required = std_visual.get('min_sellos', 0)
+
                 element_descriptions = {
                     'fecha': {
                         'requerido': 'Fecha del documento (ej: 25 de agosto de 2025)',
@@ -191,7 +203,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     },
                     'logo': {
                         'requerido': 'Logo de la Universidad ULEAM visible',
-                        'problema': 'El logo de la universidad no fue detectado'
+                        'problema': 'El logo de la universidad no fue detectado' + (
+                            f' en página(s): {", ".join(map(str, element_status.get("paginas_sin_logo", [])))}'
+                            if isinstance(element_status, dict) and element_status.get('paginas_sin_logo')
+                            else ''
+                        )
                     },
                     'firma': {
                         'requerido': 'Firma digital o manuscrita autorizada',
@@ -220,6 +236,10 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     'firmas_insuficientes': {
                         'requerido': f'Mínimo {min_firmas_required} firma(s) requerida(s)',
                         'problema': f'Se detectaron {firmas_detectadas} firma(s), se requieren {min_firmas_required}'
+                    },
+                    'firmas_faltantes': {
+                        'requerido': f'Se requieren {min_firmas_required} firma(s)',
+                        'problema': f'Solo se detectaron {firmas_detectadas} de {min_firmas_required} firmas requeridas'
                     },
                     'sellos_insuficientes': {
                         'requerido': f'Mínimo {min_sellos_required} sello(s) requerido(s)',

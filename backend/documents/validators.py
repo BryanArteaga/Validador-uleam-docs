@@ -34,8 +34,8 @@ except ImportError:
     print("WARNING: PyMuPDF not available. Digital PDF validation will be limited.")
 
 
-def load_cac_standards() -> Dict:
-    """Load CAC standards rules from JSON file."""
+def get_cac_standards() -> Dict:
+    """Load CAC standards rules from JSON file (reads from disk each call)."""
     path = os.path.join(os.path.dirname(__file__), 'cac_standards.json')
     if os.path.exists(path):
         try:
@@ -46,7 +46,7 @@ def load_cac_standards() -> Dict:
     return {}
 
 
-CAC_STANDARDS = load_cac_standards()
+CAC_STANDARDS = get_cac_standards()
 
 
 # Generic keywords required for all document types (institutional format)
@@ -79,7 +79,7 @@ class DocumentValidator:
 
         # Load per-standard rules from CAC JSON if available
         standard_id = tipo_documento or ''
-        standard_rules = CAC_STANDARDS.get(standard_id, {})
+        standard_rules = get_cac_standards().get(standard_id, {})
         standard_keywords = standard_rules.get('keywords', {})
         standard_visual = standard_rules.get('visual', {})
         if standard_rules.get('elementos_criticos'):
@@ -97,11 +97,12 @@ class DocumentValidator:
             if len(pdf_bytes) < 1000:
                 return False, ['Archivo PDF muy pequeño o corrupto'], {}
 
-            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
-            if not images:
+            # Convert ALL pages for multi-page visual detection
+            all_images = convert_from_bytes(pdf_bytes)
+            if not all_images:
                 return False, ['No se pudo procesar el PDF'], {}
 
-            image = images[0]
+            image = all_images[0]
 
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower() if text else ""
@@ -113,7 +114,7 @@ class DocumentValidator:
                 digital_info = DocumentValidator._extract_digital_pdf_info(file_path)
                 is_digital = digital_info.get('has_text', False)
 
-            # ── VISUAL DETECTION (runs for both digital and scanned) ──
+            # ── VISUAL DETECTION (page 1) ──
             firmas_detectadas = DocumentValidator._detect_signatures(image)
             sellos_detectados = DocumentValidator._detect_stamps(image)
             logo_detectado = DocumentValidator._detect_logo(image)
@@ -121,9 +122,84 @@ class DocumentValidator:
             javacom_detectado = DocumentValidator._detect_javacom_header(text)
             has_content = DocumentValidator._validate_document_structure(image)
 
+            # Multi-page logo validation: check logo on every page when required
+            faltantes_logo = 0
+            paginas_sin_logo = []
+            if standard_visual.get('requiere_logo', False):
+                for i, page_img in enumerate(all_images):
+                    if not DocumentValidator._detect_logo(page_img):
+                        faltantes_logo += 1
+                        paginas_sin_logo.append(i + 1)
+                if faltantes_logo > 0:
+                    logo_detectado = False
+
+            # Detect signature zones via "(f)" markers across all pages
+            # and detect digital signatures (typed names) near those zones
+            firmas_zones = 0
+            firmas_digitales = 0
+            if PYMUPDF_AVAILABLE:
+                try:
+                    import fitz
+                    fulldoc = fitz.open(file_path)
+                    for p in range(fulldoc.page_count):
+                        page = fulldoc[p]
+                        page_text = page.get_text("text")
+                        page_lower = page_text.lower()
+                        f_count = len(re.findall(r'\(f\)', page_lower))
+                        firmas_zones += f_count
+                        if f_count > 0:
+                            lines = page_text.split('\n')
+                            for i, line in enumerate(lines):
+                                if '(f)' in line.lower():
+                                    for j in range(i + 1, min(i + 5, len(lines))):
+                                        candidate = lines[j].strip()
+                                        if not candidate:
+                                            continue
+                                        if re.match(r'^[_\-\s]+$', candidate):
+                                            continue
+                                        if any(label in candidate.lower()
+                                               for label in ['docente', 'responsable', 'comisión',
+                                                             'académica', 'autoridad', 'académico',
+                                                             'cargo', 'firma', 'teléfono', 'correo',
+                                                             'fecha', 'lunes', 'martes', 'miércoles',
+                                                             'jueves', 'viernes', 'sábado', 'domingo',
+                                                             'enero', 'febrero', 'marzo', 'abril',
+                                                             'mayo', 'junio', 'julio', 'agosto',
+                                                             'septiembre', 'octubre', 'noviembre',
+                                                             'diciembre', 'historial', 'generado',
+                                                             'pagina', 'página', 'elaborado',
+                                                             'cédula', 'dirección', 'periodo']):
+                                            continue
+                                        # Any text that looks like a name (not a label, date, or metadata)
+                                        if len(candidate) > 5 and candidate.isupper():
+                                            firmas_digitales += 1
+                                            break
+                                        if len(candidate) > 5 and re.match(r'^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]', candidate):
+                                            firmas_digitales += 1
+                                            break
+                                        if len(candidate) > 5 and candidate.count(' ') >= 1 and candidate[0].isupper():
+                                            firmas_digitales += 1
+                                            break
+                    fulldoc.close()
+                except Exception:
+                    pass
+
+            # Detect FirmaEC digital signature fields (PKCS#7 / certificate-based)
+            firmas_firmaec = DocumentValidator._detect_digital_signature_fields(file_path)
+            if firmas_firmaec > firmas_detectadas:
+                firmas_detectadas = firmas_firmaec
+
+            # Text-based detection near (f) zones (typed names)
+            if firmas_digitales > firmas_detectadas:
+                firmas_detectadas = firmas_digitales
+
             element_status = {
                 'firmas_detectadas': firmas_detectadas,
                 'sellos_detectados': sellos_detectados,
+                'firmas_zones': firmas_zones,
+                'min_firmas': 0,
+                'min_sellos': 0,
+                'paginas_sin_logo': paginas_sin_logo,
                 'logo_detectado': logo_detectado,
                 'fecha_detectada': fecha_detectada,
                 'javacom_detectado': javacom_detectado,
@@ -133,7 +209,7 @@ class DocumentValidator:
             # ── DIGITAL-SPECIFIC CHECKS (font, spacing, margins) ──
             font_issues = []
             margin_issues = []
-            if is_digital:
+            if is_digital and not standard_visual.get('ignorar_apa'):
                 font_valid, font_issues = DocumentValidator._validate_font_spacing(digital_info)
                 margin_valid, margin_issues = DocumentValidator._validate_margins_apa(digital_info.get('margins', {}))
                 element_status['fuente_size_12'] = font_valid
@@ -182,17 +258,35 @@ class DocumentValidator:
                     missing_elements.append('fecha')
                 element_status['fecha'] = False
 
-            min_firmas_required = standard_visual.get('min_firmas', 0)
-            if min_firmas_required > 0 and firmas_detectadas < min_firmas_required:
+            # Signature requirement: use the standard's min_firmas.
+            # (f) zones are only used for detection, not to set the requirement.
+            firmas_required = standard_visual.get('min_firmas', 0)
+            if firmas_required > 0 and firmas_detectadas < firmas_required:
                 m = 'firmas_insuficientes'
                 if m not in missing_elements:
                     missing_elements.append(m)
+                element_status['firma'] = False
+            else:
+                element_status['firma'] = True
 
             min_sellos_required = standard_visual.get('min_sellos', 0)
             if min_sellos_required > 0 and sellos_detectados < min_sellos_required:
                 m = 'sellos_insuficientes'
                 if m not in missing_elements:
                     missing_elements.append(m)
+                element_status['sello'] = False
+
+            # Visual detection overrides keyword-based checks for logo
+            if logo_detectado:
+                element_status['logo'] = True
+                missing_elements = [m for m in missing_elements if m != 'logo']
+
+            # Remove keyword-based 'firma' from missing when we already handled it via visual rules
+            if 'firma' in missing_elements and element_status.get('firma', False):
+                missing_elements = [m for m in missing_elements if m != 'firma']
+
+            element_status['min_firmas'] = firmas_required
+            element_status['min_sellos'] = min_sellos_required
 
             # ── ADD DIGITAL ISSUES ──
             for fi in font_issues:
@@ -206,6 +300,11 @@ class DocumentValidator:
             if standard_id in ('memorando', 'horario_docente', 'calendario_actividades') and 'codigo' in missing_elements:
                 missing_elements = [m for m in missing_elements if m != 'codigo']
                 element_status['codigo'] = True
+
+            # ── HARD VISUAL REQUIREMENTS ──
+            for hard_fail in ('firmas_insuficientes', 'sellos_insuficientes'):
+                if hard_fail in missing_elements:
+                    return False, missing_elements, element_status
 
             # ── DECISION LOGIC ──
             missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status.get(elem)]
@@ -434,6 +533,27 @@ class DocumentValidator:
             return 0
 
     @staticmethod
+    def _detect_digital_signature_fields(file_path: str) -> int:
+        """Detect FirmaEC digital signature fields via text markers."""
+        if not PYMUPDF_AVAILABLE:
+            return 0
+        try:
+            import fitz
+            doc = fitz.open(file_path)
+            full_text = ""
+            for p in range(doc.page_count):
+                full_text += doc[p].get_text("text")
+            doc.close()
+            text_lower = full_text.lower()
+            if 'firmado electr' in text_lower or 'firmado electronicamente' in text_lower:
+                return 1
+            if 'validar' in text_lower and 'firmaec' in text_lower:
+                return 1
+            return 0
+        except Exception:
+            return 0
+
+    @staticmethod
     def _detect_stamps(image: Image.Image) -> int:
         """
         Detect stamps/seals using HoughCircles + color analysis.
@@ -446,46 +566,99 @@ class DocumentValidator:
             rgb = np.array(image.convert('RGB'))
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-
-            gray_blur = cv2.medianBlur(gray, 5)
-
-            circles = cv2.HoughCircles(
-                gray_blur,
-                cv2.HOUGH_GRADIENT,
-                dp=1.2,
-                minDist=100,
-                param1=50,
-                param2=30,
-                minRadius=30,
-                maxRadius=200
-            )
-
-            circle_count = 0
-            if circles is not None:
-                circles = np.round(circles[0, :]).astype(int)
-                circle_count = len(circles)
-
             hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+            height, width = gray.shape
 
             blue_mask = cv2.inRange(hsv, (100, 50, 50), (130, 255, 255))
             red_mask1 = cv2.inRange(hsv, (0, 50, 50), (10, 255, 255))
             red_mask2 = cv2.inRange(hsv, (170, 50, 50), (180, 255, 255))
             red_mask = cv2.bitwise_or(red_mask1, red_mask2)
+            color_mask = cv2.bitwise_or(blue_mask, red_mask)
 
-            black_mask = cv2.inRange(gray, 0, 60)
+            # --- Approach 1: Detect colored stamps via HoughCircles + color verification ---
+            # Only circles with actual colored ink inside count as stamps
+            gray_blur = cv2.medianBlur(gray, 7)
+            circles = cv2.HoughCircles(
+                gray_blur,
+                cv2.HOUGH_GRADIENT,
+                dp=1.5,
+                minDist=200,
+                param1=40,
+                param2=70,
+                minRadius=50,
+                maxRadius=300
+            )
 
-            color_pixels = cv2.countNonZero(cv2.bitwise_or(blue_mask, red_mask))
-            black_pixels = cv2.countNonZero(black_mask)
+            colored_stamps = 0
+            if circles is not None:
+                circles = np.round(circles[0, :]).astype(int)
+                for cx, cy, r in circles:
+                    # Stamps typically appear in the bottom 60% of the page
+                    if cy < height * 0.4:
+                        continue
+                    circle_mask = np.zeros((height, width), dtype=np.uint8)
+                    cv2.circle(circle_mask, (cx, cy), r, 255, -1)
+                    circle_area = np.pi * r * r
+                    color_inside = cv2.countNonZero(cv2.bitwise_and(color_mask, color_mask, mask=circle_mask))
+                    if circle_area > 0 and color_inside / circle_area > 0.02:
+                        colored_stamps += 1
+                        if colored_stamps >= 3:
+                            break
 
-            total = gray.shape[0] * gray.shape[1]
-            color_ratio = color_pixels / total if total > 0 else 0
-            black_ratio = black_pixels / total if total > 0 else 0
+            if colored_stamps > 0:
+                return min(colored_stamps, 3)
 
-            if circle_count > 0:
-                return min(circle_count, 3)
-            elif color_ratio > 0.03 or black_ratio > 0.08:
+            # --- Approach 2: Color blob detection for non-circular colored stamps ---
+            color_pixels = cv2.countNonZero(color_mask)
+            color_ratio = color_pixels / (height * width) if height * width > 0 else 0
+            if color_ratio > 0.005:
+                kernel = np.ones((3, 3), np.uint8)
+                color_mask_clean = cv2.morphologyEx(color_mask, cv2.MORPH_CLOSE, kernel)
+                num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(color_mask_clean, connectivity=8)
+
+                stamp_like = 0
+                for i in range(1, num_labels):
+                    x, y, w, h, area = stats[i]
+                    if area < 500 or area > 50000:
+                        continue
+                    perimeter = 2 * (w + h)
+                    circularity = (4 * np.pi * area) / (perimeter * perimeter) if perimeter > 0 else 0
+                    aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
+                    if circularity > 0.3 or (area > 2000 and aspect < 2.0):
+                        stamp_like += 1
+                        if stamp_like >= 3:
+                            break
+
+                if stamp_like > 0:
+                    return min(stamp_like, 3)
+
+            # --- Approach 3: Black stamp detection in bottom 30% via large circular blobs ---
+            bottom_roi = gray[int(height * 0.7):, :]
+            _, thresh_bottom = cv2.threshold(bottom_roi, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            kernel = np.ones((3, 3), np.uint8)
+            cleaned = cv2.morphologyEx(thresh_bottom, cv2.MORPH_CLOSE, kernel)
+            num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(cleaned, connectivity=8)
+
+            black_stamps = 0
+            for i in range(1, num_labels):
+                x, y, w, h, area = stats[i]
+                if area < 2000 or area > 50000:
+                    continue
+                perimeter = 2 * (w + h)
+                circularity = (4 * np.pi * area) / (perimeter * perimeter) if perimeter > 0 else 0
+                aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
+                if circularity > 0.15 and aspect < 3.0:
+                    black_stamps += 1
+                    if black_stamps >= 3:
+                        break
+
+            if black_stamps > 0:
+                return min(black_stamps, 3)
+
+            # --- Approach 4: Fallback by color density (strong signals only) ---
+            if color_ratio > 0.05:
                 return 2
-            elif color_ratio > 0.01 or black_ratio > 0.04:
+            if color_ratio > 0.02:
                 return 1
             return 0
         except Exception:
@@ -514,7 +687,7 @@ class DocumentValidator:
                     search_cv = cv2.cvtColor(np.array(search_area), cv2.COLOR_RGB2GRAY)
 
                     ref_h, ref_w = ref.shape
-                    for scale in np.linspace(0.08, 0.30, 6):
+                    for scale in np.linspace(0.08, 0.30, 8):
                         scaled_w = int(ref_w * scale)
                         scaled_h = int(ref_h * scale)
                         if scaled_w < 50 or scaled_h < 20:
@@ -524,23 +697,25 @@ class DocumentValidator:
                         ref_scaled = cv2.resize(ref, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA)
                         result = cv2.matchTemplate(search_cv, ref_scaled, cv2.TM_CCOEFF_NORMED)
                         _, max_val, _, _ = cv2.minMaxLoc(result)
-                        if max_val > 0.30:
+                        if max_val > 0.45:
                             return True
         except Exception:
             pass
 
         try:
+            import cv2
+            import numpy as np
+
             width, height = image.size
             logo_area = image.crop((0, 0, width, int(height * 0.25)))
             rgb = logo_area.convert('RGB')
-            pixels = list(rgb.getdata())
-            green_pixels = 0
-            for r, g, b in pixels:
-                is_green = g > 100 and r < g and b < g
-                if is_green:
-                    green_pixels += 1
-            green_ratio = green_pixels / len(pixels) if pixels else 0
-            return green_ratio > 0.02
+            img_array = np.array(rgb)
+            r_ch, g_ch, b_ch = img_array[:,:,0], img_array[:,:,1], img_array[:,:,2]
+            mask = (g_ch > 80) & (g_ch > r_ch * 1.2) & (g_ch > b_ch * 1.1) & (r_ch < 150) & (b_ch < 150)
+            purple_mask = (r_ch > 80) & (b_ch > 80) & (g_ch < r_ch * 0.8) & (g_ch < b_ch * 0.8)
+            green_ratio = np.sum(mask) / img_array.size
+            purple_ratio = np.sum(purple_mask) / img_array.size
+            return bool(green_ratio > 0.04 or purple_ratio > 0.04)
         except Exception:
             return False
 

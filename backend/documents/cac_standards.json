@@ -71,7 +71,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 4,
     "elementos_criticos": [
@@ -188,7 +189,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -219,7 +221,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -249,7 +252,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -305,7 +309,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -335,7 +340,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -396,7 +402,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -426,7 +433,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -457,7 +465,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -486,7 +495,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -515,7 +525,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -539,7 +550,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -568,7 +580,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -598,7 +611,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -628,7 +642,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -657,7 +672,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -686,7 +702,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -716,7 +733,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -748,7 +766,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -779,7 +798,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -811,7 +831,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -840,7 +861,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -870,7 +892,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -899,7 +922,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -928,7 +952,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [
@@ -958,7 +983,8 @@
       "min_sellos": 1,
       "requiere_logo": true,
       "requiere_fecha": true,
-      "requiere_codigo": true
+      "requiere_codigo": true,
+      "ignorar_apa": false
     },
     "minimo_elementos": 3,
     "elementos_criticos": [

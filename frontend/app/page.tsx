@@ -302,7 +302,7 @@ export default function HomePage() {
 
   const Header = () => (
     <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
-      <div className="mx-2 flex items-center justify-between px-0 py-4">
+      <div className="mx-2 flex items-center justify-between px-0 py-2">
         <button
           onClick={() => {
             router.replace("/")
@@ -375,30 +375,30 @@ export default function HomePage() {
       <main className="min-h-screen bg-slate-50">
         <Header />
 
-        <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-2xl items-center justify-center px-4 py-12 sm:px-6">
-          <Card className="w-full max-w-xl border-slate-200 bg-white shadow-lg">
-            <CardHeader className="pb-2 text-center sm:pb-4">
-              <div className="mb-5 flex justify-center">
+        <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
+          <Card className="w-full max-w-md border-slate-200 bg-white shadow-lg">
+            <CardHeader className="pb-2 text-center sm:pb-3">
+              <div className="mb-4 flex justify-center">
                 <Image
                   src="/logouleam.webp"
                   alt="ULEAM"
-                  width={144}
-                  height={144}
-                  className="h-36 w-36 object-contain"
+                  width={112}
+                  height={112}
+                  className="h-28 w-28 object-contain"
                   priority
                 />
               </div>
-              <CardDescription className="text-base">Verificación y Cumplimiento de Documentos</CardDescription>
+              <CardDescription className="text-sm sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
             </CardHeader>
 
-            <CardContent className="px-6 pb-6 sm:px-8 sm:pb-8">
-              <div className="space-y-5">
+            <CardContent className="px-5 pb-5 sm:px-7 sm:pb-7">
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="login_correo">Correo institucional</Label>
                   <Input
                     id="login_correo"
                     autoComplete="off"
-                    placeholder="e1234567890@live.uleam.edu.ec"
+                    placeholder="Ingresa tu correo"
                     {...loginForm.register("correo_institucional")}
                   />
                   {loginForm.formState.errors.correo_institucional && (
@@ -434,7 +434,7 @@ export default function HomePage() {
                   )}
                 </div>
 
-                <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
+                <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800">
                   <LogIn className="h-4 w-4" />
                   Iniciar sesión
                 </Button>

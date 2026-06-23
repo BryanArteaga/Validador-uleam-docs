@@ -10,6 +10,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog"
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -17,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken, deleteRepositoryDocument, saveRepository } from "@/lib/api"
 import type {
   DocumentValidationHistoryItem,
   EjeCAC,
@@ -44,6 +51,28 @@ type TeacherNotice = {
   title: string
   description: string
 }
+
+type FileEntryStatus = 'pending' | 'validating' | 'approved' | 'rejected' | 'error'
+
+type FileEntry = {
+  id: string
+  file: File
+  name: string
+  status: FileEntryStatus
+  result?: {
+    estado: "PENDIENTE" | "APROBADO" | "RECHAZADO"
+    errores: string[]
+    firmasDetectadas: number
+    sellosDetectados: number
+    minFirmas: number
+    minSellos: number
+    elementoStatus: Record<string, boolean | number | string | null>
+    rutaRepositorio?: string | null
+  } | null
+  error?: string
+}
+
+const MAX_FILES = 6
 
 type ValidationTab = "dashboard" | "validar" | "historial" | "repositorio"
 
@@ -104,13 +133,15 @@ export default function TeacherDashboardPage() {
   const [selectedEstandarLabel, setSelectedEstandarLabel] = useState<string>('')
   const [loadingStandards, setLoadingStandards] = useState(true)
 
-  // Validation form state
-  const [fileName, setFileName] = useState<string>("")
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  // Multi-file upload state
+  const [fileEntries, setFileEntries] = useState<FileEntry[]>([])
+  const [expandedFileId, setExpandedFileId] = useState<string | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Validation result state
-  const [validatingDocument, setValidatingDocument] = useState(false)
+  // Validation state
+  const [overallValidating, setOverallValidating] = useState(false)
   const [validationResult, setValidationResult] = useState<{
     estado: "PENDIENTE" | "APROBADO" | "RECHAZADO"
     errores: string[]
@@ -130,6 +161,8 @@ export default function TeacherDashboardPage() {
   // Repository documents fetched from backend (raw shape)
   const [repositoryDocs, setRepositoryDocs] = useState<any[]>([])
   const [selectedFolder, setSelectedFolder] = useState<string>('')
+  const [selectedDocIds, setSelectedDocIds] = useState<Set<string | number>>(new Set())
+  const [deletingDocs, setDeletingDocs] = useState(false)
 
   // Auto-redirect after approved validation
   useEffect(() => {
@@ -184,11 +217,98 @@ export default function TeacherDashboardPage() {
     })()
   }, [router])
 
+  const toggleDocSelection = (id: string | number) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllDocs = (ids: (string | number)[]) => {
+    setSelectedDocIds((prev) => {
+      if (ids.every((id) => prev.has(id))) {
+        return new Set()
+      }
+      return new Set(ids)
+    })
+  }
+
+  const handleBulkDelete = async () => {
+    if (selectedDocIds.size === 0) return
+    const confirmed = window.confirm(`\u00bfEliminar ${selectedDocIds.size} documento${selectedDocIds.size !== 1 ? 's' : ''} del repositorio?`)
+    if (!confirmed) return
+
+    setDeletingDocs(true)
+    let successCount = 0
+    const failedIds: (string | number)[] = []
+    for (const id of selectedDocIds) {
+      const ok = await deleteRepositoryDocument(id, session?.accessToken)
+      if (ok) successCount++
+      else failedIds.push(id)
+    }
+    setRepositoryDocs((prev) => prev.filter((d) => !selectedDocIds.has(d.id) || failedIds.includes(d.id)))
+    setSelectedDocIds(new Set(failedIds))
+    // Track deletions so localStorage fallback doesn't re-add them
+    const deletedIds = getDeletedRepoIds()
+    for (const id of selectedDocIds) {
+      if (!failedIds.includes(id)) {
+        deletedIds.add(String(id))
+      }
+    }
+    saveDeletedRepoIds(deletedIds)
+    setDeletingDocs(false)
+    setNotice({
+      kind: successCount > 0 ? 'success' : 'error',
+      title: successCount > 0 ? 'Documentos eliminados' : 'Error',
+      description: successCount > 0
+        ? `${successCount} documento${successCount !== 1 ? 's' : ''} eliminado${successCount !== 1 ? 's' : ''} correctamente`
+        : 'No se pudo eliminar ning\u00fan documento',
+    })
+  }
+  
+  const getDeletedRepoIds = (): Set<string> => {
+    if (typeof window === 'undefined') return new Set()
+    const raw = window.localStorage.getItem('uleam-repo-deleted-ids')
+    return new Set(raw ? JSON.parse(raw) : [])
+  }
+
+  const saveDeletedRepoIds = (ids: Set<string>) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('uleam-repo-deleted-ids', JSON.stringify([...ids]))
+    }
+  }
+
   const refreshRepositoryList = async () => {
     try {
       const docs = await getRepositoryList()
-      setRepositoryDocs(docs || [])
-      return docs || []
+      if (docs && docs.length > 0) {
+        setRepositoryDocs(docs)
+        return docs
+      }
+      // Fallback: use approved history from localStorage, minus deleted IDs
+      const history = getValidationHistory()
+      const deletedIds = getDeletedRepoIds()
+      if (history && history.length > 0) {
+        const mapped = history
+          .filter((d) => d.estado === 'APROBADO' && !deletedIds.has(String(d.id)))
+          .map((d) => ({
+            id: d.id,
+            nombre_documento: d.fileName,
+            tipo_documento: d.estandar,
+            estado_validacion: d.estado.toLowerCase(),
+            fecha_validacion: d.fechaValidacion,
+            firmas_detectadas: d.firmasDetectadas,
+            sellos_detectados: d.sellosDetectados,
+            archivo_url: d.archivoUrl || '',
+            ruta_repositorio: (d as any).rutaRepositorio || '',
+          }))
+        setRepositoryDocs(mapped)
+        return mapped
+      }
+      setRepositoryDocs([])
+      return []
     } catch (e) {
       console.error('Error fetching repository list', e)
       setRepositoryDocs([])
@@ -196,25 +316,7 @@ export default function TeacherDashboardPage() {
     }
   }
 
-  useEffect(() => {
-    // keep repositoryDocs in sync if validationHistory is used as fallback
-    if (validationHistory && validationHistory.length > 0 && repositoryDocs.length === 0) {
-      const mapped = validationHistory
-        .filter((d) => d.estado === 'APROBADO')
-        .map((d) => ({
-        id: d.id,
-        nombre_documento: d.fileName,
-        tipo_documento: d.tipoDocumento,
-        estado_validacion: d.estado.toLowerCase(),
-        fecha_validacion: d.fechaValidacion,
-        firmas_detectadas: d.firmasDetectadas,
-        sellos_detectados: d.sellosDetectados,
-        archivo_url: d.archivoUrl || '',
-        ruta_repositorio: (d as any).rutaRepositorio || '',
-      }))
-      setRepositoryDocs(mapped)
-    }
-  }, [validationHistory])
+
 
   const API_BASE = "http://localhost:8000"
 
@@ -271,92 +373,149 @@ export default function TeacherDashboardPage() {
     router.replace("/")
   }
 
+  const addFiles = (files: FileList | File[]) => {
+    const fileArray = Array.from(files).filter(f =>
+      f.type === "application/pdf" || f.name.toLowerCase().endsWith('.pdf')
+    )
+    if (fileArray.length === 0) {
+      setNotice({ kind: "error", title: "Archivo no válido", description: "Solo se aceptan archivos PDF" })
+      return
+    }
+    setFileEntries(prev => {
+      const current = [...prev]
+      const pendingCount = current.filter(e => e.status === 'pending').length
+      const available = MAX_FILES - pendingCount
+      if (available <= 0) {
+        setNotice({ kind: "warning", title: "Límite alcanzado", description: `Máximo ${MAX_FILES} archivos. Elimina uno para agregar otro.` })
+        return current
+      }
+      const toAdd = fileArray.slice(0, available)
+      setNotice({ kind: "success", title: `${toAdd.length} archivo${toAdd.length !== 1 ? 's' : ''} seleccionado${toAdd.length !== 1 ? 's' : ''}`, description: `${toAdd.length} PDF${toAdd.length !== 1 ? 's' : ''} listo${toAdd.length !== 1 ? 's' : ''} para validar` })
+      return [...current, ...toAdd.map(f => ({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file: f,
+        name: f.name,
+        status: 'pending' as FileEntryStatus,
+      }))]
+    })
+  }
+
+  const removeFileEntry = (id: string) => {
+    setFileEntries(prev => prev.filter(e => e.id !== id))
+  }
+
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (file) {
-      setSelectedFile(file)
-      setFileName(file.name)
-      setNotice({
-        kind: "success",
-        title: "Archivo seleccionado",
-        description: `${file.name}`,
-      })
+    if (event.target.files) {
+      addFiles(event.target.files)
+    }
+    // Reset so re-selecting same file triggers onChange
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(true)
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+    if (e.dataTransfer.files) {
+      addFiles(e.dataTransfer.files)
     }
   }
 
-  const handleValidateDocument = async () => {
-    if (!session?.accessToken) {
-      setNotice({
-        kind: "error",
-        title: "Error de autenticación",
-        description: "Inicia sesión nuevamente",
-      })
-      return
-    }
+  const validateSingleFile = async (entryId: string): Promise<DocumentValidationHistoryItem | null> => {
+    const entry = fileEntries.find(e => e.id === entryId)
+    if (!entry) return null
 
-    if (!fileName) {
-      setNotice({
-        kind: "warning",
-        title: "Archivo requerido",
-        description: "Por favor selecciona un archivo PDF",
-      })
-      return
-    }
+    setFileEntries(prev => prev.map(e => e.id === entryId ? { ...e, status: 'validating', result: null, error: undefined } : e))
 
-    if (!selectedFile) {
-      setNotice({
-        kind: "warning",
-        title: "Archivo requerido",
-        description: "Vuelve a seleccionar el PDF",
-      })
-      return
+    // Duplicate check
+    const duplicate = repositoryDocs.find(
+      (doc) =>
+        doc.nombre_documento?.toLowerCase() === entry.name.toLowerCase() &&
+        doc.tipo_documento === selectedEstandar
+    )
+    if (duplicate) {
+      setFileEntries(prev => prev.map(e => e.id === entryId ? {
+        ...e, status: 'error', error: `Ya existe en ${getEjeNombre(selectedEje)} > ${selectedEstandarLabel}`
+      } : e))
+      return null
     }
 
     try {
-      setValidatingDocument(true)
-      setValidationResult(null)
-
-      const uploaded = await uploadDocument(selectedFile, selectedEstandar)
-
-      if (!uploaded) {
-        throw new Error('No se pudo validar el documento en el servidor')
-      }
+      const uploaded = await uploadDocument(entry.file, selectedEstandar, abortControllerRef.current?.signal)
+      if (!uploaded) throw new Error('No se pudo validar el documento en el servidor')
 
       const result = {
         estado: (uploaded.status || 'pendiente').toUpperCase() as "PENDIENTE" | "APROBADO" | "RECHAZADO",
-        errores: (uploaded.differences || []).map((difference) => difference.problema).filter(Boolean),
+        errores: (uploaded.differences || []).map((difference: any) => difference.problema).filter(Boolean),
         firmasDetectadas: (uploaded as any).elementoStatus?.firmas_detectadas ?? 0,
         sellosDetectados: (uploaded as any).elementoStatus?.sellos_detectados ?? 0,
         minFirmas: (uploaded as any).elementoStatus?.min_firmas ?? 0,
         minSellos: (uploaded as any).elementoStatus?.min_sellos ?? 0,
         elementoStatus: (uploaded as any).elementoStatus ?? {},
+        rutaRepositorio: (uploaded as any).ruta_repositorio || (uploaded as any).rutaRepositorio || null,
       }
 
-      setValidationResult(result)
+      const newStatus = result.estado === 'APROBADO' ? 'approved' as const : 'rejected' as const
+      setFileEntries(prev => prev.map(e => e.id === entryId ? { ...e, status: newStatus, result } : e))
 
-      if (result.estado === "APROBADO") {
-        const latestRepoDocs = await refreshRepositoryList()
-        const approvedRepo = latestRepoDocs.find((doc: any) => String(doc.nombre_documento || doc.fileName || '').includes(fileName))
-        const ruta = approvedRepo?.ruta_repositorio || approvedRepo?.rutaRepositorio || uploaded.fileUrl || null
-        if (ruta) setSavedRuta(ruta)
+      // Show last result in dialog for single-file UX
+      if (fileEntries.length === 1) {
+        setValidationResult(result)
       }
 
-      // Add to history
-      const detectedFirmas = (uploaded as any).elementoStatus?.firmas_detectadas ?? 0
-      const detectedSellos = (uploaded as any).elementoStatus?.sellos_detectados ?? 0
+      // Save to repository (best-effort)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await saveRepository({
+            nombre_documento: entry.name,
+            tipo_documento: selectedEstandar,
+            estado_validacion: result.estado.toLowerCase(),
+            firmas_detectadas: result.firmasDetectadas,
+            sellos_detectados: result.sellosDetectados,
+            logo_detectado: !!(uploaded as any).elementoStatus?.logo_detectado,
+            fecha_detectada: !!(uploaded as any).elementoStatus?.fecha_detectada,
+            errores_validacion: result.errores || [],
+          })
+          break
+        } catch (e: any) {
+          const msg = e?.message || ''
+          if (msg.includes('OperationalError') || msg.includes('SSL SYSCALL') || msg.includes('connection') || msg.includes('EOF')) {
+            console.warn(`saveRepository attempt ${attempt + 1} failed (DB error), retrying...`)
+            await new Promise(r => setTimeout(r, 2000))
+            continue
+          }
+          throw e
+        }
+      }
+
+      // Build history item
+      const detectedFirmas = result.firmasDetectadas
+      const detectedSellos = result.sellosDetectados
 
       const newHistoryItem: DocumentValidationHistoryItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        fileName: fileName,
+        fileName: entry.name,
         tipo: selectedEstandar,
         tipoDocumento: selectedEstandar,
         eje: selectedEje,
         estandar: selectedEstandar,
-        estado: result.estado as "PENDIENTE" | "APROBADO" | "RECHAZADO",
+        estado: result.estado,
         firmas: detectedFirmas,
         sellos: detectedSellos,
-        logo: (uploaded as any).elementoStatus?.logo_detectado ?? true,
-        fecha: (uploaded as any).elementoStatus?.fecha_detectada ?? true,
+        logo: !!(uploaded as any).elementoStatus?.logo_detectado,
+        fecha: !!(uploaded as any).elementoStatus?.fecha_detectada,
         errores: result.errores,
         fechaValidacion: new Date().toISOString(),
         firmasDetectadas: detectedFirmas,
@@ -365,23 +524,98 @@ export default function TeacherDashboardPage() {
         timestamp: new Date().toISOString(),
       }
 
-      const updatedHistory = [newHistoryItem, ...validationHistory]
-      setValidationHistory(updatedHistory)
-      saveValidationHistory(updatedHistory)
-    } catch (error) {
+      // Use functional setState so each iteration sees latest history
+      setValidationHistory(prev => {
+        const updated = [newHistoryItem, ...prev]
+        saveValidationHistory(updated)
+        return updated
+      })
+
+      return newHistoryItem
+    } catch (error: any) {
+      if (error?.name === 'AbortError' || error?.message?.includes('abort')) {
+        setFileEntries(prev => prev.map(e => e.id === entryId ? { ...e, status: 'pending', error: undefined } : e))
+        return null
+      }
+      setFileEntries(prev => prev.map(e => e.id === entryId ? {
+        ...e, status: 'error', error: error instanceof Error ? error.message : 'Error de validación'
+      } : e))
+      return null
+    }
+  }
+
+  const handleValidateAll = async () => {
+    if (!session?.accessToken) {
+      setNotice({ kind: "error", title: "Error de autenticación", description: "Inicia sesión nuevamente" })
+      return
+    }
+    const pending = fileEntries.filter(e => e.status === 'pending')
+    if (pending.length === 0) {
+      setNotice({ kind: "warning", title: "Sin archivos", description: "Agrega archivos PDF para validar" })
+      return
+    }
+
+    try {
+      abortControllerRef.current = new AbortController()
+      setOverallValidating(true)
+      setValidationResult(null)
+
+      for (const entry of pending) {
+        if (abortControllerRef.current?.signal.aborted) break
+        await validateSingleFile(entry.id)
+      }
+
+      const approved = fileEntries.filter(e => e.status === 'approved').length
+      const rejected = fileEntries.filter(e => e.status === 'rejected').length
+      const errors = fileEntries.filter(e => e.status === 'error').length
+
+      if (fileEntries.length > 1) {
+        setNotice({
+          kind: errors > 0 ? 'warning' : 'success',
+          title: 'Validación completada',
+          description: `${approved} aprobado${approved !== 1 ? 's' : ''}, ${rejected} rechazado${rejected !== 1 ? 's' : ''}${errors > 0 ? `, ${errors} error${errors !== 1 ? 'es' : ''}` : ''}`,
+        })
+      }
+    } finally {
+      setOverallValidating(false)
+      abortControllerRef.current = null
+      // Refresh repo list after batch
+      refreshRepositoryList()
+    }
+  }
+
+  const handleCancelAll = () => {
+    abortControllerRef.current?.abort()
+    setOverallValidating(false)
+  }
+
+  const handleDeleteRepositoryDocument = async (docId: string | number) => {
+    const confirmed = window.confirm(`\u00bfEliminar documento del repositorio?`)
+    if (!confirmed) return
+
+    const ok = await deleteRepositoryDocument(docId, session?.accessToken)
+    if (ok) {
+      setRepositoryDocs((prev) => prev.filter((d) => d.id !== docId))
+      // Track deletion so localStorage fallback doesn't re-add it
+      const deletedIds = getDeletedRepoIds()
+      deletedIds.add(String(docId))
+      saveDeletedRepoIds(deletedIds)
+      setNotice({
+        kind: "success",
+        title: "Documento eliminado",
+        description: `Documento eliminado del repositorio.`,
+      })
+    } else {
       setNotice({
         kind: "error",
-        title: "Error al validar",
-        description: error instanceof Error ? error.message : "Intenta de nuevo",
+        title: "Error al eliminar",
+        description: "No se pudo eliminar el documento. Intenta de nuevo.",
       })
-    } finally {
-      setValidatingDocument(false)
     }
   }
 
   const handleResetForm = () => {
-    setFileName("")
-    setSelectedFile(null)
+    setFileEntries([])
     setValidationResult(null)
     if (fileInputRef.current) {
       fileInputRef.current.value = ""
@@ -652,38 +886,194 @@ export default function TeacherDashboardPage() {
 
         {/* VALIDAR DOCUMENTO TAB */}
         {currentTab === "validar" && (
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2">
+          <>
+            <div className="max-w-2xl mx-auto">
               <Card className="border-slate-200 bg-white shadow-sm">
                 <CardHeader>
-                  <CardTitle>Validar Documento</CardTitle>
-                  <CardDescription>Completa los campos para validar un documento</CardDescription>
+                  <CardTitle>Validar Documentos</CardTitle>
+                  <CardDescription>Sube hasta {MAX_FILES} archivos PDF y valídalos con un estándar Calidad</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {/* File input */}
                   <div className="space-y-2">
-                    <Label htmlFor="doc-file">Archivo PDF</Label>
+                    <Label htmlFor="doc-file">Archivos PDF ({fileEntries.filter(e => e.status === 'pending').length}/{MAX_FILES})</Label>
                     <div className="relative">
                       <input
                         ref={fileInputRef}
                         id="doc-file"
                         type="file"
                         accept=".pdf"
+                        multiple
                         onChange={handleFileSelect}
                         className="hidden"
                       />
                       <button
+                        type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="w-full border-2 border-dashed border-slate-300 rounded-lg p-6 text-center hover:border-slate-400 hover:bg-slate-50 transition-all"
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
+                        className={`w-full border-2 border-dashed rounded-lg p-6 text-center transition-all ${
+                          isDragging
+                            ? "border-blue-500 bg-blue-50"
+                            : "border-slate-300 hover:border-slate-400 hover:bg-slate-50"
+                        }`}
                       >
-                        <Upload className="h-8 w-8 mx-auto mb-2 text-slate-400" />
+                        <Upload className={`h-8 w-8 mx-auto mb-2 ${isDragging ? "text-blue-500" : "text-slate-400"}`} />
                         <p className="text-sm font-medium text-slate-900">
-                          {fileName || "Selecciona un archivo PDF"}
+                          {isDragging ? "Suelta los archivos aquí" : "Selecciona archivos PDF"}
                         </p>
-                        <p className="text-xs text-slate-500 mt-1">o arrastra y suelta</p>
+                        <p className="text-xs text-slate-500 mt-1">o arrastra y suelta (máx. {MAX_FILES})</p>
                       </button>
                     </div>
                   </div>
+
+                  {/* File list */}
+                  {fileEntries.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Archivos seleccionados</p>
+                      <div className="space-y-1.5">
+                        {fileEntries.map((entry) => {
+                          const isExpanded = expandedFileId === entry.id
+                          const isDone = entry.status === 'approved' || entry.status === 'rejected' || entry.status === 'error'
+                          return (
+                          <div key={entry.id} className={`rounded-lg border overflow-hidden transition-colors ${
+                            entry.status === 'approved' ? 'border-green-200 bg-green-50' :
+                            entry.status === 'rejected' ? 'border-red-200 bg-red-50' :
+                            entry.status === 'error' ? 'border-red-300 bg-red-50/50' :
+                            entry.status === 'validating' ? 'border-blue-200 bg-blue-50' :
+                            'border-slate-200 bg-white'
+                          }`}>
+                            <div
+                              className={`flex items-center gap-3 p-3 ${isDone ? 'cursor-pointer hover:brightness-95' : ''}`}
+                              onClick={() => isDone && setExpandedFileId(isExpanded ? null : entry.id)}
+                            >
+                              <FileText className={`h-5 w-5 shrink-0 ${
+                                entry.status === 'approved' ? 'text-green-600' :
+                                entry.status === 'rejected' || entry.status === 'error' ? 'text-red-500' :
+                                entry.status === 'validating' ? 'text-blue-500' :
+                                'text-slate-500'
+                              }`} />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-slate-900 truncate">{entry.name}</p>
+                                <p className="text-xs text-slate-500">
+                                  {entry.status === 'pending' && 'Pendiente'}
+                                  {entry.status === 'validating' && 'Validando...'}
+                                  {entry.status === 'approved' && `Aprobado — ${entry.result?.firmasDetectadas ?? 0} firmas, ${entry.result?.sellosDetectados ?? 0} sellos`}
+                                  {entry.status === 'rejected' && `Rechazado — ${entry.result?.errores?.length ?? 0} error${entry.result?.errores?.length !== 1 ? 'es' : ''}`}
+                                  {entry.status === 'error' && entry.error}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {entry.status === 'validating' && (
+                                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" />
+                                )}
+                                {entry.status === 'approved' && <Check className="h-4 w-4 text-green-600" />}
+                                {entry.status === 'rejected' && <X className="h-4 w-4 text-red-500" />}
+                                {entry.status === 'error' && <AlertCircle className="h-4 w-4 text-red-500" />}
+                                {isDone && (
+                                  isExpanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />
+                                )}
+                                {entry.status === 'pending' && !overallValidating && (
+                                  <button onClick={(e) => { e.stopPropagation(); removeFileEntry(entry.id) }} className="text-slate-400 hover:text-red-500 transition-colors" title="Eliminar">
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                )}
+                                {isDone && (
+                                  <button onClick={(e) => { e.stopPropagation(); removeFileEntry(entry.id) }} className="text-slate-400 hover:text-red-500 transition-colors" title="Eliminar">
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Expanded details */}
+                            {isExpanded && entry.result && (
+                              <div className="border-t border-inherit px-4 py-3 space-y-3 bg-white/50">
+                                {/* Elements row */}
+                                <div className="flex flex-wrap gap-4 text-xs">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-slate-500">Firmas:</span>
+                                    <span className={`font-medium ${entry.result.firmasDetectadas >= entry.result.minFirmas ? 'text-green-700' : 'text-red-600'}`}>
+                                      {entry.result.firmasDetectadas}{entry.result.minFirmas > 0 ? `/${entry.result.minFirmas}` : ''}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-slate-500">Sellos:</span>
+                                    <span className={`font-medium ${entry.result.sellosDetectados >= entry.result.minSellos ? 'text-green-700' : 'text-red-600'}`}>
+                                      {entry.result.sellosDetectados}{entry.result.minSellos > 0 ? `/${entry.result.minSellos}` : ''}
+                                    </span>
+                                  </div>
+                                  {entry.result.elementoStatus && 'logo_detectado' in entry.result.elementoStatus && (
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-slate-500">Logo:</span>
+                                      {entry.result.elementoStatus.logo_detectado
+                                        ? <Check className="h-3.5 w-3.5 text-green-600" />
+                                        : <X className="h-3.5 w-3.5 text-red-500" />}
+                                    </div>
+                                  )}
+                                  {entry.result.elementoStatus && 'fecha_detectada' in entry.result.elementoStatus && (
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-slate-500">Fecha:</span>
+                                      {entry.result.elementoStatus.fecha_detectada
+                                        ? <Check className="h-3.5 w-3.5 text-green-600" />
+                                        : <X className="h-3.5 w-3.5 text-red-500" />}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Element status badges */}
+                                {entry.result.elementoStatus && Object.keys(entry.result.elementoStatus).filter(k => {
+                                  if (k === 'sello' && entry.result!.minSellos === 0) return false
+                                  if (k === 'firma' && entry.result!.minFirmas === 0) return false
+                                  return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones'
+                                }).length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {Object.entries(entry.result.elementoStatus)
+                                      .filter(([k]) => {
+                                        if (k === 'sello' && entry.result!.minSellos === 0) return false
+                                        if (k === 'firma' && entry.result!.minFirmas === 0) return false
+                                        return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones'
+                                      })
+                                      .map(([el, found]) => (
+                                        <span key={el} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                                          found ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                                        }`}>
+                                          {found ? <Check className="h-2.5 w-2.5" /> : <X className="h-2.5 w-2.5" />}
+                                          {el}
+                                        </span>
+                                      ))}
+                                  </div>
+                                )}
+
+                                {/* Errors list (for rejected) */}
+                                {entry.result.errores.length > 0 && (
+                                  <div className="space-y-1">
+                                    <p className="text-xs font-medium text-red-700">Errores detectados:</p>
+                                    <ul className="space-y-0.5">
+                                      {entry.result.errores.map((err, i) => (
+                                        <li key={i} className="text-xs text-red-600 flex items-start gap-1.5">
+                                          <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
+                                          <span>{err}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Ruta documental */}
+                                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-500">
+                                  <span className="font-medium">Ruta:</span>
+                                  <span>{getEjeNombre(selectedEje)} &gt; {selectedEstandarLabel || selectedEstandar}</span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Eje selector */}
                   <div className="space-y-2">
@@ -740,176 +1130,236 @@ export default function TeacherDashboardPage() {
                     <p className="text-xs text-slate-500">
                       {selectedEje && selectedEstandarLabel
                         ? `${getEjeNombre(selectedEje)} > ${selectedEstandarLabel}`
-                        : 'Selecciona el eje y estándar del documento'}
+                        : 'Selecciona el eje y estándar de los documentos'}
                     </p>
                   </div>
+
+                  {/* Summary */}
+                  {fileEntries.filter(e => e.status !== 'pending').length > 0 && fileEntries.length > 1 && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center text-sm">
+                      {fileEntries.filter(e => e.status === 'approved').length > 0 && (
+                        <span className="text-green-700 font-medium">{fileEntries.filter(e => e.status === 'approved').length} aprobado{fileEntries.filter(e => e.status === 'approved').length !== 1 ? 's' : ''}</span>
+                      )}
+                      {fileEntries.filter(e => e.status === 'rejected').length > 0 && (
+                        <span className="ml-2 text-red-700 font-medium">{fileEntries.filter(e => e.status === 'rejected').length} rechazado{fileEntries.filter(e => e.status === 'rejected').length !== 1 ? 's' : ''}</span>
+                      )}
+                      {fileEntries.filter(e => e.status === 'error').length > 0 && (
+                        <span className="ml-2 text-amber-700 font-medium">{fileEntries.filter(e => e.status === 'error').length} error{fileEntries.filter(e => e.status === 'error').length !== 1 ? 'es' : ''}</span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Action buttons */}
                   <div className="flex gap-2">
                     <Button
-                      onClick={handleValidateDocument}
-                      disabled={!fileName || validatingDocument}
+                      onClick={handleValidateAll}
+                      disabled={fileEntries.filter(e => e.status === 'pending').length === 0 || overallValidating}
                       className="flex-1 gap-2 bg-slate-900 hover:bg-slate-800"
                     >
-                      {validatingDocument ? "Validando..." : "Validar Documento"}
+                      {overallValidating ? (
+                        <><div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Validando...</>
+                      ) : (
+                        <>Validar {fileEntries.filter(e => e.status === 'pending').length > 0 ? `(${fileEntries.filter(e => e.status === 'pending').length})` : 'Todo'}</>
+                      )}
                     </Button>
                     <Button onClick={handleResetForm} variant="outline" className="flex-1">
                       Limpiar
                     </Button>
                   </div>
+
+                  {overallValidating && (
+                    <Button onClick={handleCancelAll} variant="outline" className="w-full gap-2 text-red-600 border-red-300 hover:bg-red-50">
+                      <X className="h-4 w-4" />
+                      Cancelar validación
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             </div>
 
-            {/* Resultado - Visual */}
-            <div className="space-y-4">
-              {validatingDocument && (
-                <Card className="border-slate-700 bg-slate-800 shadow-lg">
-                  <CardContent className="p-8">
-                    <div className="flex flex-col items-center gap-4">
-                      <div className="h-12 w-12 animate-spin rounded-full border-4 border-sky-400 border-t-transparent" />
-                      <p className="text-lg font-semibold text-white">Validando documento...</p>
-                      <p className="text-sm text-slate-400">Ejecutando OCR y análisis visual</p>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+            {/* Validation Dialog Modal (single-file only) */}
+            <Dialog
+              open={overallValidating || validationResult !== null}
+              onOpenChange={(open) => {
+                if (!open) {
+                  if (overallValidating) {
+                    handleCancelAll()
+                  } else {
+                    setValidationResult(null)
+                  }
+                }
+              }}
+            >
+              <DialogContent className="sm:max-w-lg" showCloseButton={!overallValidating}>
+                <DialogTitle className="sr-only">{'Validación de documento'}</DialogTitle>
+                {/* Loading state */}
+                {overallValidating && (
+                  <div className="flex flex-col items-center gap-4 py-8">
+                    <div className="h-12 w-12 animate-spin rounded-full border-4 border-sky-400 border-t-transparent" />
+                    <p className="text-lg font-semibold text-slate-900">Validando documentos...</p>
+                    <p className="text-sm text-slate-500">
+                      {fileEntries.filter(e => e.status === 'validating').length > 0
+                        ? `Procesando "${fileEntries.find(e => e.status === 'validating')?.name}"`
+                        : 'Preparando...'}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {fileEntries.filter(e => e.status === 'approved').length} aprobado{fileEntries.filter(e => e.status === 'approved').length !== 1 ? 's' : ''},
+                      {' '}{fileEntries.filter(e => e.status === 'rejected').length} rechazado{fileEntries.filter(e => e.status === 'rejected').length !== 1 ? 's' : ''},
+                      {' '}{fileEntries.filter(e => e.status === 'pending').length} pendiente{fileEntries.filter(e => e.status === 'pending').length !== 1 ? 's' : ''}
+                    </p>
+                    <Button
+                      onClick={handleCancelAll}
+                      variant="outline"
+                      className="mt-4 gap-2 text-red-600 border-red-300 hover:bg-red-50"
+                    >
+                      <X className="h-4 w-4" />
+                      Cancelar
+                    </Button>
+                  </div>
+                )}
 
-              {validationResult && !validatingDocument && (
-                <Card className="border bg-white shadow-lg overflow-hidden">
-                  {/* Header con gradiente */}
-                  <div
-                    className={`p-6 text-center ${
-                      validationResult.estado === "APROBADO"
-                        ? "bg-gradient-to-r from-green-600 to-emerald-700"
-                        : validationResult.estado === "RECHAZADO"
-                          ? "bg-gradient-to-r from-red-600 to-rose-700"
-                          : "bg-gradient-to-r from-yellow-500 to-amber-600"
-                    }`}
-                  >
-                    <div className="flex flex-col items-center gap-2">
-                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/20">
-                        {validationResult.estado === "APROBADO" ? (
-                          <Check className="h-8 w-8 text-white" />
-                        ) : validationResult.estado === "RECHAZADO" ? (
-                          <X className="h-8 w-8 text-white" />
-                        ) : (
-                          <Clock className="h-8 w-8 text-white" />
+                {/* Result state (single-file only) */}
+                {validationResult && !overallValidating && (
+                  <>
+                    {/* Header con gradiente */}
+                    <div
+                      className={`-mx-6 -mt-6 mb-6 p-6 text-center ${
+                        validationResult.estado === "APROBADO"
+                          ? "bg-gradient-to-r from-green-600 to-emerald-700"
+                          : validationResult.estado === "RECHAZADO"
+                            ? "bg-gradient-to-r from-red-600 to-rose-700"
+                            : "bg-gradient-to-r from-yellow-500 to-amber-600"
+                      }`}
+                    >
+                      <div className="flex flex-col items-center gap-2">
+                        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/20">
+                          {validationResult.estado === "APROBADO" ? (
+                            <Check className="h-8 w-8 text-white" />
+                          ) : validationResult.estado === "RECHAZADO" ? (
+                            <X className="h-8 w-8 text-white" />
+                          ) : (
+                            <Clock className="h-8 w-8 text-white" />
+                          )}
+                        </div>
+                        <p className="text-xl font-bold text-white">
+                          {validationResult.estado === "APROBADO"
+                            ? "Documento Aprobado"
+                            : validationResult.estado === "RECHAZADO"
+                              ? "Documento Rechazado"
+                              : "Documento Pendiente"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-6">
+                      {/* Ruta documental */}
+                      <div className="flex justify-center gap-2">
+                        <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
+                          {selectedEje ? getEjeNombre(selectedEje) : '\u2014'}
+                        </Badge>
+                        <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
+                          {selectedEstandarLabel || '\u2014'}
+                        </Badge>
+                      </div>
+
+                      {/* Indicadores visuales */}
+                      <div className="flex justify-center gap-6">
+                        {(validationResult.minFirmas > 0 || validationResult.firmasDetectadas > 0) && (
+                          <div className="text-center">
+                            <p className={`text-3xl font-bold ${
+                              validationResult.firmasDetectadas >= validationResult.minFirmas
+                                ? 'text-emerald-600'
+                                : 'text-red-600'
+                            }`}>
+                              {validationResult.firmasDetectadas ?? 0}
+                            </p>
+                            <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Firmas</p>
+                          </div>
+                        )}
+                        {(validationResult.minSellos > 0 || validationResult.sellosDetectados > 0) && (
+                          <>
+                            <div className="w-px bg-slate-200" />
+                            <div className="text-center">
+                              <p className="text-3xl font-bold text-emerald-600">{validationResult.sellosDetectados}</p>
+                              <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Sellos</p>
+                            </div>
+                          </>
                         )}
                       </div>
-                      <p className="text-xl font-bold text-white">
-                        {validationResult.estado === "APROBADO"
-                          ? "Documento Aprobado"
-                          : validationResult.estado === "RECHAZADO"
-                            ? "Documento Rechazado"
-                            : "Documento Pendiente"}
-                      </p>
-                    </div>
-                  </div>
 
-                  <CardContent className="p-6 space-y-6">
-                    {/* Ruta documental */}
-                    <div className="flex justify-center gap-2">
-                      <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
-                        {selectedEje ? getEjeNombre(selectedEje) : '—'}
-                      </Badge>
-                      <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
-                        {selectedEstandarLabel || '—'}
-                      </Badge>
-                    </div>
+                      {/* Elementos detectados */}
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3 text-center">Elementos detectados</p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                            {Object.entries(validationResult.elementoStatus || {})
+                              .filter(([k]) => {
+                                if (k === 'sello' && validationResult.minSellos === 0) return false;
+                                if (k === 'firma' && validationResult.minFirmas === 0) return false;
+                                return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones';
+                              })
+                            .map(([el, found]) => (
+                              <span
+                                key={el}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
+                                  found
+                                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                    : 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                                }`}
+                              >
+                                {found
+                                  ? <Check className="h-3 w-3" />
+                                  : <X className="h-3 w-3" />
+                                }
+                                {el}
+                              </span>
+                            ))}
+                        </div>
+                      </div>
 
-                    {/* Indicadores visuales */}
-                    <div className="flex justify-center gap-6">
-                      {(validationResult.minFirmas > 0 || validationResult.firmasDetectadas > 0) && (
-                        <div className="text-center">
-                          <p className={`text-3xl font-bold ${
-                            validationResult.firmasDetectadas >= validationResult.minFirmas
-                              ? 'text-emerald-600'
-                              : 'text-red-600'
-                          }`}>
-                            {validationResult.firmasDetectadas ?? 0}
-                          </p>
-                          <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Firmas</p>
+                      {/* Errores */}
+                      {validationResult.errores.length > 0 && (
+                        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                          <p className="text-xs font-semibold text-red-900 mb-2">Errores encontrados:</p>
+                          <ul className="space-y-1">
+                            {validationResult.errores.map((error, idx) => (
+                              <li key={idx} className="text-xs text-red-700 flex gap-2">
+                                <span className="mr-1">&bull;</span>
+                                <span>{error}</span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       )}
-                      {(validationResult.minSellos > 0 || validationResult.sellosDetectados > 0) && (
-                        <>
-                          <div className="w-px bg-slate-200" />
-                          <div className="text-center">
-                            <p className="text-3xl font-bold text-emerald-600">{validationResult.sellosDetectados}</p>
-                            <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Sellos</p>
-                          </div>
-                        </>
-                      )}
-                    </div>
 
-                    {/* Elementos detectados */}
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3 text-center">Elementos detectados</p>
-                      <div className="flex flex-wrap justify-center gap-2">
-                          {Object.entries(validationResult.elementoStatus || {})
-                            .filter(([k]) => {
-                              if (k === 'sello' && validationResult.minSellos === 0) return false;
-                              if (k === 'firma' && validationResult.minFirmas === 0) return false;
-                              return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones';
-                            })
-                          .map(([el, found]) => (
-                            <span
-                              key={el}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
-                                found
-                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                  : 'bg-red-50 text-red-700 ring-1 ring-red-200'
-                              }`}
-                            >
-                              {found
-                                ? <Check className="h-3 w-3" />
-                                : <X className="h-3 w-3" />
-                              }
-                              {el}
-                            </span>
-                          ))}
-                      </div>
-                    </div>
-
-                    {/* Errores */}
-                    {validationResult.errores.length > 0 && (
-                      <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-                        <p className="text-xs font-semibold text-red-900 mb-2">Errores encontrados:</p>
-                        <ul className="space-y-1">
-                          {validationResult.errores.map((error, idx) => (
-                            <li key={idx} className="text-xs text-red-700 flex gap-2">
-                              <span>•</span>
-                              <span>{error}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Botones de acción */}
-                    <div className="flex justify-center gap-3 pt-2">
-                      {validationResult.estado === "APROBADO" && (
+                      {/* Botones de acción */}
+                      <div className="flex justify-center gap-3 pt-2">
+                        {validationResult.estado === "APROBADO" && (
+                          <Button
+                            onClick={() => {
+                              setValidationResult(null)
+                              setCurrentTab("repositorio")
+                            }}
+                            className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+                          >
+                            Ir al Repositorio
+                            <ChevronRight className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button
-                          onClick={() => setCurrentTab("repositorio")}
-                          className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+                          variant="outline"
+                          onClick={() => {
+                            setValidationResult(null)
+                          }}
                         >
-                          Ir al Repositorio
-                          <ChevronRight className="h-4 w-4" />
+                          {validationResult.estado === "APROBADO" ? "Cerrar" : "Cerrar"}
                         </Button>
-                      )}
-                      <Button
-                        variant="outline"
-                        onClick={() => setValidationResult(null)}
-                      >
-                        {validationResult.estado === "APROBADO" ? "Cerrar" : "Reintentar"}
-                      </Button>
+                      </div>
                     </div>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-          </div>
+                  </>
+                )}
+              </DialogContent>
+            </Dialog>
+          </>
         )}
 
         {/* HISTORIAL TAB */}
@@ -1139,76 +1589,153 @@ export default function TeacherDashboardPage() {
                   </div>
                 </aside>
 
-                {/* Main explorer pane */}
-                <section className="md:col-span-3">
-                  {/* Breadcrumbs */}
-                  <div className="flex items-center gap-2 text-sm text-slate-600 mb-4 flex-wrap">
-                    <span className="text-slate-500">Repositorio CAC</span>
-                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                    {(() => {
-                      for (const eje of ejesCatalogo) {
-                        if (selectedFolder === eje.eje_id) return <span className="font-semibold">{eje.eje_nombre}</span>
-                        for (const est of eje.estandares) {
-                          if (selectedFolder === est.id) return (
-                            <><span className="font-medium">{eje.eje_nombre}</span><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" /><span className="font-semibold">{est.nombre}</span></>
+                  {/* Main explorer pane */}
+                  <section className="md:col-span-3">
+                    {/* Breadcrumbs */}
+                    <div className="flex items-center gap-2 text-sm text-slate-600 mb-4 flex-wrap">
+                      <button onClick={() => setSelectedFolder('')} className="text-slate-500 hover:text-slate-700 transition-colors cursor-pointer">Repositorio CAC</button>
+                      {selectedFolder && (
+                        <><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                        {(() => {
+                          for (const eje of ejesCatalogo) {
+                            if (selectedFolder === eje.eje_id) return <span className="font-semibold">{eje.eje_nombre}</span>
+                            for (const est of eje.estandares) {
+                              if (selectedFolder === est.id) return (
+                                <><button onClick={() => setSelectedFolder(eje.eje_id)} className="font-medium hover:text-slate-800 transition-colors cursor-pointer">{eje.eje_nombre}</button><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" /><span className="font-semibold">{est.nombre}</span></>
+                              )
+                            }
+                          }
+                          return <span className="font-semibold">Todos</span>
+                        })()}</>
+                      )}
+                    </div>
+
+                    {/* Content */}
+                    <div className="grid gap-3">
+                      {(() => {
+                        const noFolder = !selectedFolder
+                        const selectedEje = ejesCatalogo.find(e => e.eje_id === selectedFolder)
+
+                        // No folder selected
+                        if (noFolder) {
+                          return <div className="text-center py-12 text-slate-500">Selecciona un eje en el panel izquierdo</div>
+                        }
+
+                        // Selected folder is an EJE → show estándar folders
+                        if (selectedEje) {
+                          return (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                              {selectedEje.estandares.map((est) => {
+                                const count = repositoryDocs.filter((d) => {
+                                  const tipo = String(d.tipo_documento || '')
+                                  const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
+                                  return tipo === est.id && estado === 'aprobado'
+                                }).length
+                                return (
+                                  <button
+                                    key={est.id}
+                                    onClick={() => setSelectedFolder(est.id)}
+                                    className="border rounded-lg p-5 text-left hover:shadow-md hover:border-slate-300 transition-all bg-white"
+                                  >
+                                    <Folder className="h-10 w-10 text-slate-400 mb-3" />
+                                    <p className="font-medium text-sm text-slate-900">{est.nombre}</p>
+                                    <p className="text-xs text-slate-500 mt-1">{count} documento{count !== 1 ? 's' : ''}</p>
+                                  </button>
+                                )
+                              })}
+                            </div>
                           )
                         }
-                      }
-                      return <span className="font-semibold">Todos</span>
-                    })()}
-                  </div>
 
-                  {/* Files list */}
-                  <div className="grid gap-3">
-                    {(() => {
-                      const filtered = repositoryDocs.filter((d) => {
-                        const tipo = String(d.tipo_documento || '')
-                        const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
-                        if (!selectedFolder) return estado === 'aprobado'
-                        // Check if it's an eje or an estandar
-                        for (const eje of ejesCatalogo) {
-                          if (selectedFolder === eje.eje_id) {
-                            return eje.estandares.some(e => e.id === tipo) && estado === 'aprobado'
-                          }
-                          for (const est of eje.estandares) {
-                            if (selectedFolder === est.id) return tipo === est.id && estado === 'aprobado'
-                          }
+                        // Selected folder is an ESTÁNDAR → show files
+                        const filtered = repositoryDocs.filter((d) => {
+                          const tipo = String(d.tipo_documento || '')
+                          const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
+                          return tipo === selectedFolder && estado === 'aprobado'
+                        })
+
+                        if (filtered.length === 0) {
+                          return <div className="text-center py-12 text-slate-500">No hay documentos aprobados en este est\u00e1ndar</div>
                         }
-                        return false
-                      })
 
-                      return filtered.length === 0 ? (
-                        <div className="text-center py-12 text-slate-500">No hay documentos aprobados en esta ubicación</div>
-                      ) : (
-                        filtered.map((doc) => {
-                          const fileUrl = getFileUrl(doc)
-                          return (
-                          <div key={doc.id} className="flex items-center justify-between gap-4 border rounded p-3 hover:shadow-sm">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <FileText className="h-6 w-6 text-slate-700 shrink-0" />
-                              <div className="min-w-0">
-                                <div className="text-sm font-medium text-slate-900 truncate">{getCleanDocumentName(doc)}</div>
-                                <div className="text-xs text-slate-500">{getEjeLabel(doc)} &gt; {getEstandarLabel(doc)}</div>
-                                <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+                        const allIds = filtered.map((d) => d.id)
+
+                        return (
+                          <>
+                            {/* Selection toolbar */}
+                            <div className="flex items-center justify-between gap-4 mb-2">
+                              <div className="flex items-center gap-3">
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 rounded border-slate-300"
+                                  checked={allIds.every((id) => selectedDocIds.has(id)) && selectedDocIds.size > 0}
+                                  onChange={() => toggleAllDocs(allIds)}
+                                />
+                                <span className="text-sm text-slate-600">
+                                  {selectedDocIds.size > 0
+                                    ? `${selectedDocIds.size} seleccionado${selectedDocIds.size !== 1 ? 's' : ''}`
+                                    : `${filtered.length} documento${filtered.length !== 1 ? 's' : ''}`}
+                                </span>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-4 shrink-0">
-                              <div className="text-xs text-slate-600">{doc.firmas_detectadas || 0}f / {doc.sellos_detectados || 0}s</div>
-                              <Badge className={getStatusBadgeColor((doc.estado_validacion || 'pendiente').toUpperCase() as any)}>{(doc.estado_validacion || 'pendiente').toUpperCase()}</Badge>
-                              {fileUrl && (
-                                <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
-                                  <ExternalLink className="h-3.5 w-3.5" />
-                                  Ver
-                                </a>
+                              {selectedDocIds.size > 0 && (
+                                <Button
+                                  onClick={handleBulkDelete}
+                                  disabled={deletingDocs}
+                                  variant="destructive"
+                                  size="sm"
+                                  className="gap-2"
+                                >
+                                  {deletingDocs ? (
+                                    <><div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Eliminando...</>
+                                  ) : (
+                                    <><Trash2 className="h-4 w-4" /> Eliminar seleccionados ({selectedDocIds.size})</>
+                                  )}
+                                </Button>
                               )}
                             </div>
-                          </div>
-                          )
-                        })
-                      )
-                    })()}
-                  </div>
-                </section>
+
+                            {filtered.map((doc) => {
+                              const fileUrl = getFileUrl(doc)
+                              return (
+                              <div key={doc.id} className="flex items-center justify-between gap-4 border rounded p-3 hover:shadow-sm">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 rounded border-slate-300 shrink-0"
+                                    checked={selectedDocIds.has(doc.id)}
+                                    onChange={() => toggleDocSelection(doc.id)}
+                                  />
+                                  <FileText className="h-6 w-6 text-slate-700 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-medium text-slate-900 truncate">{getCleanDocumentName(doc)}</div>
+                                    <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-4 shrink-0">
+                                  <div className="text-xs text-slate-600">{doc.firmas_detectadas || 0}f / {doc.sellos_detectados || 0}s</div>
+                                  <Badge className={getStatusBadgeColor((doc.estado_validacion || 'pendiente').toUpperCase() as any)}>{(doc.estado_validacion || 'pendiente').toUpperCase()}</Badge>
+                                  {fileUrl && (
+                                    <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                      Ver
+                                    </a>
+                                  )}
+                                  <button
+                                    onClick={() => handleDeleteRepositoryDocument(doc.id)}
+                                    className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-800 hover:underline"
+                                    title="Eliminar del repositorio"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              )
+                            })}
+                          </>
+                        )
+                      })()}
+                    </div>
+                  </section>
               </div>
             </CardContent>
           </Card>

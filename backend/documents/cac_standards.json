@@ -152,7 +152,7 @@
       ]
     },
     "visual": {
-      "min_firmas": 1000,
+      "min_firmas": 1,
       "min_sellos": 0,
       "requiere_logo": true,
       "requiere_fecha": true,

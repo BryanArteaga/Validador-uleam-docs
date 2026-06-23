@@ -168,7 +168,16 @@ class DocumentValidator:
                                                              'septiembre', 'octubre', 'noviembre',
                                                              'diciembre', 'historial', 'generado',
                                                              'pagina', 'página', 'elaborado',
-                                                             'cédula', 'dirección', 'periodo']):
+                                                             'cédula', 'dirección', 'periodo',
+                                                             'revisado', 'aprobado', 'validado',
+                                                             'comité', 'comisión', 'elaboración',
+                                                             'firma', 'entregado', 'recibido',
+                                                             'sello', 'observacion', 'observación',
+                                                             'nota', 'notas', 'sílabo', 'silabo',
+                                                             'formato', 'código', 'codigo',
+                                                             'control', 'versión', 'version',
+                                                             'vigencia', 'registro', 'trayectoria',
+                                                             'trayectoria']):
                                             continue
                                         # Any text that looks like a name (not a label, date, or metadata)
                                         if len(candidate) > 5 and candidate.isupper():
@@ -189,9 +198,9 @@ class DocumentValidator:
             if firmas_firmaec > firmas_detectadas:
                 firmas_detectadas = firmas_firmaec
 
-            # Text-based detection near (f) zones (typed names)
-            if firmas_digitales > firmas_detectadas:
-                firmas_detectadas = firmas_digitales
+            # Text-based detection near (f) zones (typed names) is informational only
+            # and does NOT count toward firmas_detectadas. Only visual (handwritten)
+            # and FirmaEC (PKCS#7) count as real signatures.
 
             element_status = {
                 'firmas_detectadas': firmas_detectadas,
@@ -248,15 +257,14 @@ class DocumentValidator:
                     missing_elements.append(element)
 
             # ── APPLY VISUAL RULES FROM STANDARD ──
-            if standard_visual.get('requiere_logo', False) and not logo_detectado:
-                if 'logo' not in missing_elements:
-                    missing_elements.append('logo')
-                element_status['logo'] = False
-
-            if standard_visual.get('requiere_fecha', False) and not fecha_detectada:
-                if 'fecha' not in missing_elements:
-                    missing_elements.append('fecha')
-                element_status['fecha'] = False
+            if standard_visual.get('requiere_fecha', False):
+                if fecha_detectada:
+                    element_status['fecha'] = True
+                    missing_elements = [m for m in missing_elements if m != 'fecha']
+                else:
+                    element_status['fecha'] = False
+                    if 'fecha' not in missing_elements:
+                        missing_elements.append('fecha')
 
             # Signature requirement: use the standard's min_firmas.
             # (f) zones are only used for detection, not to set the requirement.
@@ -276,10 +284,14 @@ class DocumentValidator:
                     missing_elements.append(m)
                 element_status['sello'] = False
 
-            # Visual detection overrides keyword-based checks for logo
-            if logo_detectado:
-                element_status['logo'] = True
-                missing_elements = [m for m in missing_elements if m != 'logo']
+            if standard_visual.get('requiere_logo', False):
+                if logo_detectado:
+                    element_status['logo'] = True
+                    missing_elements = [m for m in missing_elements if m != 'logo']
+                else:
+                    element_status['logo'] = False
+                    if 'logo' not in missing_elements:
+                        missing_elements.append('logo')
 
             # Remove keyword-based 'firma' from missing when we already handled it via visual rules
             if 'firma' in missing_elements and element_status.get('firma', False):
@@ -305,6 +317,10 @@ class DocumentValidator:
             for hard_fail in ('firmas_insuficientes', 'sellos_insuficientes'):
                 if hard_fail in missing_elements:
                     return False, missing_elements, element_status
+            if standard_visual.get('requiere_logo', False) and 'logo' in missing_elements:
+                return False, missing_elements, element_status
+            if standard_visual.get('requiere_fecha', False) and 'fecha' in missing_elements:
+                return False, missing_elements, element_status
 
             # ── DECISION LOGIC ──
             missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status.get(elem)]
@@ -492,8 +508,10 @@ class DocumentValidator:
     def _detect_signatures(image: Image.Image) -> int:
         """
         Detect signatures using CLAHE + connected component analysis.
-        Looks for elongated dark ink clusters (aspect 3:1–10:1) in lower third.
-        Works for black or blue ink (dark in grayscale).
+        Looks for elongated dark ink clusters (aspect 4:1–12:1) in lower third.
+        Filters out straight lines via perimeter/complexity check.
+        Real handwritten signatures at 200 DPI are typically 30-80 px tall;
+        printed text is ~16-20 px, so minimum height filters out body text.
         """
         try:
             import cv2
@@ -511,7 +529,7 @@ class DocumentValidator:
 
             _, thresh = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
-            kernel = np.ones((2, 2), np.uint8)
+            kernel = np.ones((3, 3), np.uint8)
             cleaned = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
 
             num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(cleaned, connectivity=8)
@@ -520,13 +538,35 @@ class DocumentValidator:
             roi_h, roi_w = roi.size[1], roi.size[0]
             for i in range(1, num_labels):
                 x, y, w, h, area = stats[i]
-                if area < 100:
+                if area < 800:
                     continue
                 if area > roi_w * roi_h * 0.3:
                     continue
+                # Real signatures are tall (handwritten strokes); printed text is short
+                if h < 20:
+                    continue
                 aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
-                if 2.5 < aspect < 15.0:
-                    signature_count += 1
+                if aspect < 4.0 or aspect > 12.0:
+                    continue
+
+                # Complexity filter: a real signature has twists & turns,
+                # so its contour perimeter is much larger than its convex hull.
+                # Straight lines and simple shapes have a ratio close to 1.
+                component_mask = (labels == i).astype(np.uint8) * 255
+                contours, _ = cv2.findContours(component_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if not contours:
+                    continue
+                cnt = contours[0]
+                perimeter = cv2.arcLength(cnt, closed=True)
+                hull = cv2.convexHull(cnt)
+                hull_perimeter = cv2.arcLength(hull, closed=True)
+                complexity = perimeter / hull_perimeter if hull_perimeter > 0 else 1.0
+
+                # Real signatures have complexity > 1.6; printed text is usually < 1.5
+                if complexity < 1.6:
+                    continue
+
+                signature_count += 1
 
             return min(signature_count, 5)
         except Exception:
@@ -666,11 +706,7 @@ class DocumentValidator:
 
     @staticmethod
     def _detect_logo(image: Image.Image) -> bool:
-        """
-        Detect ULEAM logo in the top portion of the document.
-        Uses multi-scale template matching against the reference logo.
-        Falls back to green pixel heuristic if template matching fails.
-        """
+        """Detect ULEAM logo via multi-scale template matching against the reference logo."""
         try:
             import cv2
             import numpy as np
@@ -701,23 +737,7 @@ class DocumentValidator:
                             return True
         except Exception:
             pass
-
-        try:
-            import cv2
-            import numpy as np
-
-            width, height = image.size
-            logo_area = image.crop((0, 0, width, int(height * 0.25)))
-            rgb = logo_area.convert('RGB')
-            img_array = np.array(rgb)
-            r_ch, g_ch, b_ch = img_array[:,:,0], img_array[:,:,1], img_array[:,:,2]
-            mask = (g_ch > 80) & (g_ch > r_ch * 1.2) & (g_ch > b_ch * 1.1) & (r_ch < 150) & (b_ch < 150)
-            purple_mask = (r_ch > 80) & (b_ch > 80) & (g_ch < r_ch * 0.8) & (g_ch < b_ch * 0.8)
-            green_ratio = np.sum(mask) / img_array.size
-            purple_ratio = np.sum(purple_mask) / img_array.size
-            return bool(green_ratio > 0.04 or purple_ratio > 0.04)
-        except Exception:
-            return False
+        return False
 
     @staticmethod
     def _detect_date_in_text(text: str) -> bool:

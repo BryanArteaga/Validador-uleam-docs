@@ -223,7 +223,8 @@ export async function getDocuments(): Promise<Document[]> {
  */
 export async function uploadDocument(
   file: File,
-  format: string
+  format: string,
+  signal?: AbortSignal
 ): Promise<Document | null> {
   try {
     const url = `${API_BASE_URL}/documents/`
@@ -238,6 +239,7 @@ export async function uploadDocument(
     const response = await fetch(url, {
       method: "POST",
       body: formData,
+      signal,
     })
 
     if (!response.ok) {
@@ -250,6 +252,10 @@ export async function uploadDocument(
     console.log('[API] Document uploaded successfully:', data.id)
     return convertBackendDocument(data)
   } catch (error) {
+    // Re-throw AbortError so the caller can detect cancellation
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     console.error("[API Error] Error uploading document:", errorMessage)
     
@@ -511,6 +517,36 @@ export async function getRepositoryList(accessToken?: string) {
   } catch (error) {
     console.error('[API] getRepositoryList error', error)
     return []
+  }
+}
+
+export async function deleteRepositoryDocument(id: string | number, accessToken?: string): Promise<boolean> {
+  const url = `${API_BASE_URL.replace('/api','')}/api/repository/delete/${id}/`;
+  try {
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : authFetch(url, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+        })
+    )
+
+    if (!response.ok) {
+      const text = await response.text()
+      console.error(`[API] Failed to delete repository document: ${response.status} ${text}`)
+      return false
+    }
+
+    return true
+  } catch (error) {
+    console.error('[API] deleteRepositoryDocument error', error)
+    return false
   }
 }
 

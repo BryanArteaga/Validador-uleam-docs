@@ -10,6 +10,7 @@ from .views import (
     ValidateDocumentView,
     RepositorySaveDocumentView,
     RepositoryListDocumentsView,
+    RepositoryDeleteDocumentView,
     StandardsListView,
 )
 from .template_views import TemplateRenderView
@@ -25,5 +26,6 @@ urlpatterns = [
     path('', include(router.urls)),
     path('repository/save/', RepositorySaveDocumentView.as_view(), name='repository-save'),
     path('repository/list/', RepositoryListDocumentsView.as_view(), name='repository-list'),
+    path('repository/delete/<str:document_id>/', RepositoryDeleteDocumentView.as_view(), name='repository-delete'),
     path('standards/', StandardsListView.as_view(), name='standards-list'),
 ]

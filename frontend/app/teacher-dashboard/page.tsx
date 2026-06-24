@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
+import { DashboardCalidadContent } from "../dashboard-calidad/page"
 import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight, ExternalLink, Trash2, Search, ChevronUp, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -74,7 +75,7 @@ type FileEntry = {
 
 const MAX_FILES = 6
 
-type ValidationTab = "dashboard" | "validar" | "historial" | "repositorio"
+type ValidationTab = "dashboard" | "validar" | "historial" | "repositorio" | "calidad"
 
 function getStoredSession(): SessionState {
   if (typeof window === "undefined") return null
@@ -776,7 +777,7 @@ export default function TeacherDashboardPage() {
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            Dashboard
+            Inicio
           </button>
           <button
             onClick={() => setCurrentTab("validar")}
@@ -808,6 +809,16 @@ export default function TeacherDashboardPage() {
           >
             Repositorio Institucional ({repositoryDocs.filter((d) => (d.estado_validacion || d.estado || 'pendiente').toString().toLowerCase() === 'aprobado').length})
           </button>
+          <button
+            onClick={() => setCurrentTab("calidad")}
+            className={`px-4 py-2 font-medium text-sm ${
+              currentTab === "calidad"
+                ? "border-b-2 border-slate-900 text-slate-900"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Panel Visual
+          </button>
         </div>
 
         {/* DASHBOARD TAB */}
@@ -816,7 +827,7 @@ export default function TeacherDashboardPage() {
             <Card className="border-slate-200 bg-white shadow-sm">
               <CardHeader>
                 <CardTitle>Bienvenido, {session?.nombreCompleto}</CardTitle>
-                <CardDescription>Dashboard Institucional para Validación de Documentos</CardDescription>
+                <CardDescription>Vista Institucional para Validación de Documentos</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -1739,6 +1750,12 @@ export default function TeacherDashboardPage() {
               </div>
             </CardContent>
           </Card>
+        )}
+
+        {currentTab === "calidad" && (
+          <div className="pt-4">
+            <DashboardCalidadContent allowTeacher />
+          </div>
         )}
       </main>
     </main>

@@ -82,8 +82,8 @@ type QualitySession = {
 const EJES_CAC = [
   { id: "curriculo", label: "Currículo", color: "#1d4ed8" },
   { id: "docencia", label: "Docencia", color: "#0f766e" },
-  { id: "investigacion", label: "Investigación", color: "#7c3aed" },
-  { id: "vinculacion", label: "Vinculación", color: "#f59e0b" },
+  { id: "investigacion", label: "Investigación", color: "#f59e0b" },
+  { id: "vinculacion", label: "Vinculación", color: "#7c3aed" },
   { id: "funciones", label: "Funciones", color: "#ef4444" },
 ]
 
@@ -137,7 +137,7 @@ function getStatusBadge(estado: string) {
 }
 
 // ── Page Component ──────────────────────────────────────────
-function DashboardCalidadContent() {
+export function DashboardCalidadContent({ allowTeacher = false }: { allowTeacher?: boolean }) {
   const router = useRouter()
   const [session, setSession] = useState<QualitySession>(null)
   const [period, setPeriod] = useState<PeriodKey>("mes")
@@ -148,9 +148,9 @@ function DashboardCalidadContent() {
   useEffect(() => {
     const stored = getStoredSession()
     const role = stored?.role || stored?.userRole
-    if (!stored || role !== "calidad") { router.replace("/"); return }
+    if (!stored || (!allowTeacher && role !== "calidad")) { router.replace("/"); return }
     setSession(stored)
-  }, [router])
+  }, [router, allowTeacher])
 
   // ── Derived stats ──
   const docs = DOCUMENTOS_MOCK
@@ -198,40 +198,42 @@ function DashboardCalidadContent() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-slate-50">
       <SidebarProvider defaultOpen>
-        <Sidebar className="border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-          <SidebarContent>
-            <SidebarGroup className="p-4 pb-2">
-              <div className="space-y-1 px-1 py-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-500">Calidad ULEAM</p>
-                <p className="text-sm leading-6 text-slate-700 dark:text-slate-200">Panel de validación</p>
-              </div>
-            </SidebarGroup>
-            <SidebarSeparator />
-            <SidebarGroup>
-              <SidebarGroupContent>
-                <SidebarMenu className="gap-1.5">
-                  {[
-                    { id: "dashboard" as SectionId, label: "Dashboard", icon: LayoutDashboard },
-                    { id: "repositorio" as SectionId, label: "Repositorio", icon: Folder },
-                  ].map(item => (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton
-                        isActive={activeSection === item.id}
-                        onClick={() => {
-                          setActiveSection(item.id)
-                          document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })
-                        }}
-                        className={cn("justify-start rounded-xl px-3 py-2.5", activeSection === item.id && "shadow-sm")}
-                      >
-                        <item.icon /><span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
-        </Sidebar>
+        {!allowTeacher && (
+          <Sidebar className="border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+            <SidebarContent>
+              <SidebarGroup className="p-4 pb-2">
+                <div className="space-y-1 px-1 py-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-500">Calidad ULEAM</p>
+                  <p className="text-sm leading-6 text-slate-700 dark:text-slate-200">Panel de validación</p>
+                </div>
+              </SidebarGroup>
+              <SidebarSeparator />
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu className="gap-1.5">
+                    {[
+                      { id: "dashboard" as SectionId, label: "Dashboard", icon: LayoutDashboard },
+                      { id: "repositorio" as SectionId, label: "Repositorio", icon: Folder },
+                    ].map(item => (
+                      <SidebarMenuItem key={item.id}>
+                        <SidebarMenuButton
+                          isActive={activeSection === item.id}
+                          onClick={() => {
+                            setActiveSection(item.id)
+                            document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })
+                          }}
+                          className={cn("justify-start rounded-xl px-3 py-2.5", activeSection === item.id && "shadow-sm")}
+                        >
+                          <item.icon /><span>{item.label}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </SidebarContent>
+          </Sidebar>
+        )}
 
         <SidebarInset>
           {/* ── HEADER ── */}
@@ -241,24 +243,10 @@ function DashboardCalidadContent() {
                 <SidebarTrigger className="lg:hidden" />
                 <Image src="/uleam.png" alt="ULEAM" width={44} height={44} className="object-contain" priority />
                 <div>
-                  <h1 className="text-lg font-semibold tracking-tight">Validación Documental</h1>
+                  <h1 className="text-lg font-semibold tracking-tight">Gráficos y Resumen Documental</h1>
                   <p className="text-xs text-muted-foreground">Sistema de Aseguramiento de Calidad ULEAM</p>
                 </div>
               </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900">
-                    <Avatar className="size-8"><AvatarFallback className="bg-primary/10 text-xs font-semibold">{initials}</AvatarFallback></Avatar>
-                    <span className="hidden sm:inline font-medium">{userLabel}</span>
-                    <ChevronDown className="size-4 text-muted-foreground" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={() => { window.localStorage.removeItem("uleam-session"); router.replace("/") }} className="text-destructive">
-                    <LogOut className="mr-2 size-4" /> Cerrar sesión
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
             </div>
           </header>
 

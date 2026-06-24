@@ -1337,7 +1337,7 @@ export default function TeacherDashboardPage() {
                           <Button
                             onClick={() => {
                               setValidationResult(null)
-                              setCurrentTab("repositorio")
+                              router.push("/dashboard") // 🔥 Reemplaza el setCurrentTab por esta redirección
                             }}
                             className="bg-emerald-600 hover:bg-emerald-700 gap-2"
                           >

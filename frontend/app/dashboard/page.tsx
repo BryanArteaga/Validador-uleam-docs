@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 
 interface DocumentoRepository {
   id: number;
@@ -34,7 +35,7 @@ const EJS_CAC = [
     bgBadge: 'bg-emerald-50 text-emerald-600 border border-emerald-100',
     estandares: [
       { id: 'docencia_afinidad_personal', nombre: 'Afinidad del Personal Académico' },
-      { id: 'docencia_personal_titular', node: 'Personal Académico Titular Permanente', nombre: 'Personal Académico Titular Permanente' },
+      { id: 'docencia_personal_titular', nombre: 'Personal Académico Titular Permanente' },
       { id: 'docencia_evaluacion_desempeno', nombre: 'Evaluación Integral del Desempeño' },
       { id: 'docencia_tutorias', nombre: 'Sistema de Tutorías Académicas' },
       { id: 'docencia_habilidades_blandas', nombre: 'Habilidades Blandas' },
@@ -150,7 +151,6 @@ export default function Dashboard() {
     }
   };
 
-  // 💥 Vuelve real la acción de borrar todo usando el endpoint del backend
   const handleClearHistory = async () => {
     if (!confirm("¿Estás seguro de que deseas eliminar todo el historial y el repositorio local?")) return;
     try {
@@ -175,11 +175,22 @@ export default function Dashboard() {
   return (
     <div className="p-6 bg-slate-50 min-h-screen font-sans text-slate-700">
       
-      {/* Header oficial e idéntico al Mockup de tu compañero */}
+      {/* 🚀 AQUÍ ESTÁ LA MAGIA: El Header con el botón de regreso incorporado */}
       <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-800">Repositorio Institucional</h1>
-          <p className="text-xs text-slate-400 mt-0.5">Explorador de documentos por ejes y estándares CAC</p>
+        <div className="flex items-center gap-3">
+          <Link 
+            href="/teacher-dashboard" 
+            className="bg-white hover:bg-slate-100 text-slate-500 border border-gray-200 p-2 rounded-lg transition shadow-sm inline-flex items-center justify-center group"
+            title="Volver al Panel del Docente"
+          >
+            <svg className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"></path>
+            </svg>
+          </Link>
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">Repositorio Institucional</h1>
+            <p className="text-xs text-slate-400 mt-0.5">Explorador de documentos por ejes y estándares CAC</p>
+          </div>
         </div>
         <button 
           onClick={handleClearHistory}
@@ -189,10 +200,8 @@ export default function Dashboard() {
         </button>
       </div>
 
-      {/* Tarjeta contenedora global idéntica */}
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
         
-        {/* 📁 PANEL IZQUIERDO: Árbol de Carpetas con Estilos de Trazo (Lineal) */}
         <div className="lg:col-span-1 border-r border-gray-100 lg:pr-4">
           <div className="flex items-center gap-2 font-bold text-slate-800 text-xs uppercase tracking-wider mb-4 pb-2 border-b border-gray-50">
             <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -213,8 +222,7 @@ export default function Dashboard() {
                       isEjeActive && !activeEstandar ? 'bg-slate-50 border border-gray-200 font-bold text-slate-900' : 'hover:bg-slate-50/50 text-slate-600 border border-transparent'
                     }`}
                   >
-                    <div className="flex items-center gap-2 truncate指定">
-                      {/* Icono de carpeta lineal con color según mockup */}
+                    <div className="flex items-center gap-2 truncate">
                       <svg className={`w-4 h-4 flex-shrink-0 ${eje.colorClass}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
                       </svg>
@@ -225,7 +233,6 @@ export default function Dashboard() {
                     </span>
                   </button>
 
-                  {/* Estándares internos con guías lineales */}
                   {isEjeActive && (
                     <div className="pl-3 border-l border-slate-100 space-y-0.5 ml-3">
                       {eje.estandares.map((est) => {
@@ -257,10 +264,8 @@ export default function Dashboard() {
           </nav>
         </div>
 
-        {/* 📂 PANEL DE EXPLORACIÓN DE CARPETAS */}
         <div className="lg:col-span-3 space-y-5">
           
-          {/* Breadcrumbs idénticos */}
           <div className="text-[11px] text-slate-400 flex items-center gap-1">
             <span>Repositorio CAC</span>
             <span>&gt;</span>
@@ -275,7 +280,6 @@ export default function Dashboard() {
             )}
           </div>
 
-          {/* Renderizado de Carpetas en Cuadrícula (Grid) — Iconos Outline y "documentos" */}
           {!activeEstandar && (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {activeEje.estandares.map((est) => {
@@ -286,13 +290,11 @@ export default function Dashboard() {
                     onClick={() => setActiveEstandar(est.id)}
                     className="bg-white p-4 rounded-xl border border-gray-200/70 hover:border-blue-400 hover:shadow-sm transition cursor-pointer flex flex-col justify-between min-h-[110px]"
                   >
-                    {/* Icono de carpeta gris outline lineal como el mockup original */}
                     <svg className="w-7 h-7 text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
                     </svg>
                     <div className="mt-2">
                       <h3 className="font-bold text-xs text-slate-800 tracking-tight leading-snug">{est.nombre}</h3>
-                      {/* FIX TEXTO: Dice exactamente "{n} documentos" */}
                       <p className="text-[10px] text-slate-400 mt-0.5 font-normal">{docCount} documentos</p>
                     </div>
                   </div>
@@ -301,7 +303,6 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* Tabla de Evidencias */}
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <div className="p-3 bg-slate-50 border-b border-gray-100 font-bold text-[11px] text-slate-500 uppercase tracking-wider">
               Evidencias físicas en esta carpeta ({displayedFiles.length})
@@ -363,12 +364,12 @@ export default function Dashboard() {
             </table>
           </div>
 
-          {/* 🚀 BARRA DE CARGA INTEGRADA COMO ACCIÓN COMPLEMENTARIA MINIMALISTA */}
           <div className="bg-slate-50 p-3 rounded-xl border border-gray-200/60 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-[11px] text-slate-500">
               <span className="font-medium">Destino físico actual: </span>
+              {/* 🛠️ Aquí también corregí para que renderice correctamente /media/repositorio/curriculo/syllabus en lugar de repetir curriculo/curriculo */}
               <span className="font-mono font-bold text-slate-700 underline bg-white px-1.5 py-0.5 rounded border border-gray-100">
-                /media/repositorio/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_', 1)[0]}` : `${activeEje.id}/ general`}
+                /media/repositorio/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje.id}/general`}
               </span>
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">

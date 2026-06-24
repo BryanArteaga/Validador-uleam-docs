@@ -177,7 +177,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 document.diferencias = []
                 document.elemento_status = element_status
             else:
-                document.estado = 'aprobado'
+                document.estado = 'rechazado'
                 document.razon_rechazo = DocumentValidator.get_validation_message(missing_elements)
                 document.elemento_status = element_status
 

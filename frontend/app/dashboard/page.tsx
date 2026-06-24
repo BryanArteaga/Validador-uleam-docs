@@ -22,7 +22,8 @@ export default function Dashboard() {
   // --- 1. CARGAR EL HISTORIAL (GET) ---
   const fetchFiles = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/repositorio/', {
+      // 🔄 Corregido al endpoint unificado para evitar el 404
+      const res = await fetch('http://127.0.0.1:8000/api/documentos/', {
         headers: {
           'Authorization': `Token ${MI_TOKEN}` 
         }
@@ -55,7 +56,8 @@ export default function Dashboard() {
     formData.append('tipo_documento', tipoDoc);
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/repositorio/', {
+      // 🔄 Corregido al endpoint unificado
+      const response = await fetch('http://127.0.0.1:8000/api/documentos/', {
         method: 'POST',
         body: formData,
         headers: {
@@ -143,7 +145,7 @@ export default function Dashboard() {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-slate-500 text-sm">
-                    {new Date(file.fecha_subida).toLocaleString('es-EC', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {file.fecha_subida ? new Date(file.fecha_subida).toLocaleString('es-EC', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '---'}
                   </td>
                 </tr>
               ))

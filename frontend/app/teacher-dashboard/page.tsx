@@ -799,7 +799,7 @@ export default function TeacherDashboardPage() {
             Historial ({validationHistory.length})
           </button>
           <button
-            onClick={() => setCurrentTab("repositorio")}
+            onClick={() => router.push("/dashboard")} // 🔥 Cambia el setCurrentTab por router.push
             className={`px-4 py-2 font-medium text-sm ${
               currentTab === "repositorio"
                 ? "border-b-2 border-slate-900 text-slate-900"

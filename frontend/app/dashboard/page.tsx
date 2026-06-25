@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 
+
 interface DocumentoRepository {
   id: number;
   nombre_documento: string;
@@ -88,11 +89,19 @@ const EJS_CAC = [
 
 export default function Dashboard() {
   const [files, setFiles] = useState<DocumentoRepository[]>([]);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [deleting, setDeleting] = useState(false);
 
   const [activeEje, setActiveEje] = useState(EJS_CAC[0]);
   const [activeEstandar, setActiveEstandar] = useState<string | null>(null);
+
+  const API_BASE = "http://localhost:8000";
+  const getFileUrl = (doc: DocumentoRepository): string | null => {
+    const url = doc.archivo_url;
+    if (!url) return null;
+    if (url.startsWith('http')) return url;
+    return `${API_BASE}/media/${url.replace(/^media\//, '').replace(/^\//, '')}`;
+  };
 
   const MI_TOKEN = "86c675e7a1a79304635c0d93648a6f4be3fb22ad";
 
@@ -117,54 +126,40 @@ export default function Dashboard() {
   const getEjeCount = (ejeId: string) => files.filter(f => f.tipo_documento.startsWith(ejeId)).length;
   const getEstandarCount = (estandarId: string) => files.filter(f => f.tipo_documento === estandarId).length;
 
-  const handleUpload = async () => {
-    const targetType = activeEstandar || activeEje.estandares[0].id;
-    if (!selectedFile) {
-      alert("Por favor, selecciona un archivo primero.");
-      return;
-    }
-
-    setLoading(true);
-    const formData = new FormData();
-    formData.append('archivo', selectedFile); 
-    formData.append('plantilla_nombre', targetType);
-    formData.append('tipo_documento', targetType);
-
-    try {
-      const response = await fetch('http://127.0.0.1:8000/api/documents/', {
-        method: 'POST',
-        body: formData,
-        headers: { 'Authorization': `Token ${MI_TOKEN}` }
-      });
-      
-      if (response.ok) {
-        alert("¡Archivo enviado y procesado por el motor de validación!");
-        setSelectedFile(null);
-        fetchFiles();
-      } else {
-        alert("El motor de validación rechazó el documento.");
-      }
-    } catch (error) {
-      console.error("Error:", error);
-    } finally {
-      setLoading(false);
-    }
+  const toggleSelect = (id: number) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
-  const handleClearHistory = async () => {
-    if (!confirm("¿Estás seguro de que deseas eliminar todo el historial y el repositorio local?")) return;
-    try {
-      const res = await fetch('http://127.0.0.1:8000/api/documents/clear_history/', {
-        method: 'DELETE',
-        headers: { 'Authorization': `Token ${MI_TOKEN}` }
-      });
-      if (res.ok) {
-        alert("Repositorio e historial vaciados correctamente.");
-        fetchFiles();
-      }
-    } catch (error) {
-      console.error("Error al vaciar historial:", error);
+  const toggleSelectAll = () => {
+    setSelectedIds(prev => {
+      if (displayedFiles.every(f => prev.has(f.id))) return new Set();
+      return new Set(displayedFiles.map(f => f.id));
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.size === 0) return;
+    if (!confirm(`¿Eliminar ${selectedIds.size} documento${selectedIds.size !== 1 ? 's' : ''} del repositorio?`)) return;
+    setDeleting(true);
+    let success = 0;
+    for (const id of selectedIds) {
+      try {
+        const res = await fetch(`http://127.0.0.1:8000/api/repository/delete/${id}/`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Token ${MI_TOKEN}` }
+        });
+        if (res.ok) success++;
+      } catch {}
     }
+    setSelectedIds(new Set());
+    setDeleting(false);
+    fetchFiles();
+    if (success > 0) alert(`${success} documento${success !== 1 ? 's' : ''} eliminado${success !== 1 ? 's' : ''}.`);
   };
 
   const displayedFiles = files.filter(f => {
@@ -192,12 +187,15 @@ export default function Dashboard() {
             <p className="text-xs text-slate-400 mt-0.5">Explorador de documentos por ejes y estándares CAC</p>
           </div>
         </div>
-        <button 
-          onClick={handleClearHistory}
-          className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-2 px-4 rounded-md transition shadow-sm self-end sm:self-auto"
-        >
-          Borrar todo
-        </button>
+        {selectedIds.size > 0 && (
+          <button
+            onClick={handleDeleteSelected}
+            disabled={deleting}
+            className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-2 px-4 rounded-md transition shadow-sm self-end sm:self-auto disabled:bg-slate-300"
+          >
+            {deleting ? 'Eliminando...' : `Eliminar seleccionados (${selectedIds.size})`}
+          </button>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
@@ -267,9 +265,13 @@ export default function Dashboard() {
         <div className="lg:col-span-3 space-y-5">
           
           <div className="text-[11px] text-slate-400 flex items-center gap-1">
-            <span>Repositorio CAC</span>
+            <button onClick={() => { setActiveEje(EJS_CAC[0]); setActiveEstandar(null); }} className="hover:text-slate-700 transition-colors">
+              Repositorio CAC
+            </button>
             <span>&gt;</span>
-            <span className={`font-medium ${!activeEstandar ? 'text-slate-700' : ''}`}>{activeEje.nombre}</span>
+            <button onClick={() => setActiveEstandar(null)} className={`font-medium hover:text-slate-700 transition-colors ${!activeEstandar ? 'text-slate-700' : ''}`}>
+              {activeEje.nombre}
+            </button>
             {activeEstandar && (
               <>
                 <span>&gt;</span>
@@ -310,6 +312,14 @@ export default function Dashboard() {
             <table className="w-full text-left border-collapse">
               <thead className="bg-slate-50 border-b border-gray-200 text-slate-400 text-[10px] uppercase font-bold tracking-wider">
                 <tr>
+                  <th className="px-2 py-2.5 w-8">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 rounded border-slate-300"
+                      checked={displayedFiles.length > 0 && displayedFiles.every(f => selectedIds.has(f.id))}
+                      onChange={toggleSelectAll}
+                    />
+                  </th>
                   <th className="px-4 py-2.5 font-bold">Nombre del archivo</th>
                   <th className="px-4 py-2.5 font-bold">Código de Estándar</th>
                   <th className="px-4 py-2.5 font-bold text-center">Estado de Control</th>
@@ -318,11 +328,19 @@ export default function Dashboard() {
               <tbody>
                 {displayedFiles.length > 0 ? (
                   displayedFiles.map((file) => (
-                    <tr key={file.id} className="border-b border-gray-100 hover:bg-slate-50/50 transition">
-                      <td className="px-4 py-2.5 text-xs font-medium text-blue-600 truncate max-w-[220px]">
-                        {file.archivo_url ? (
+                    <tr key={file.id} className={`border-b border-gray-100 hover:bg-slate-50/50 transition ${selectedIds.has(file.id) ? 'bg-blue-50/30' : ''}`}>
+                      <td className="px-2 py-2.5">
+                        <input
+                          type="checkbox"
+                          className="h-3.5 w-3.5 rounded border-slate-300"
+                          checked={selectedIds.has(file.id)}
+                          onChange={() => toggleSelect(file.id)}
+                        />
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-blue-600 truncate max-w-[200px]">
+                        {getFileUrl(file) ? (
                           <a 
-                            href={`http://127.0.0.1:8000/media/${file.archivo_url}`} 
+                            href={getFileUrl(file)!}
                             target="_blank" 
                             rel="noopener noreferrer"
                             className="hover:underline inline-flex items-center gap-1.5"
@@ -355,7 +373,7 @@ export default function Dashboard() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={3} className="px-4 py-10 text-center text-gray-400 text-xs italic bg-white">
+                    <td colSpan={4} className="px-4 py-10 text-center text-gray-400 text-xs italic bg-white">
                       No hay archivos físicos guardados en este estándar CAC.
                     </td>
                   </tr>
@@ -364,28 +382,12 @@ export default function Dashboard() {
             </table>
           </div>
 
-          <div className="bg-slate-50 p-3 rounded-xl border border-gray-200/60 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="bg-slate-50 p-3 rounded-xl border border-gray-200/60 text-center">
             <div className="text-[11px] text-slate-500">
               <span className="font-medium">Destino físico actual: </span>
-              {/* 🛠️ Aquí también corregí para que renderice correctamente /media/repositorio/curriculo/syllabus en lugar de repetir curriculo/curriculo */}
               <span className="font-mono font-bold text-slate-700 underline bg-white px-1.5 py-0.5 rounded border border-gray-100">
                 /media/repositorio/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje.id}/general`}
               </span>
-            </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <input 
-                type="file" 
-                accept=".pdf"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                className="text-[11px] text-slate-400 border border-gray-200 bg-white rounded-md p-1 flex-1 sm:flex-none max-w-[180px] file:bg-slate-100 file:border-0 file:text-[10px] file:font-bold file:px-2 file:py-1 file:rounded file:text-slate-600"
-              />
-              <button 
-                onClick={handleUpload}
-                disabled={loading}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-4 rounded-md text-[11px] transition disabled:bg-slate-300 shadow-sm"
-              >
-                {loading ? 'Validando...' : 'Subir aquí'}
-              </button>
             </div>
           </div>
 

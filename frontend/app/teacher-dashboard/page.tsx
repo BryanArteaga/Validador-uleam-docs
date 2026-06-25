@@ -488,6 +488,7 @@ export default function TeacherDashboardPage() {
             logo_detectado: !!(uploaded as any).elementoStatus?.logo_detectado,
             fecha_detectada: !!(uploaded as any).elementoStatus?.fecha_detectada,
             errores_validacion: result.errores || [],
+            archivo_url: (uploaded as any).fileUrl || '',
           })
           break
         } catch (e: any) {

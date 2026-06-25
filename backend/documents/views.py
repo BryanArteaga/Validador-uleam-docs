@@ -383,6 +383,7 @@ class RepositorySaveDocumentView(APIView):
                 logo_detectado=data.get('logo_detectado', False),
                 fecha_detectada=data.get('fecha_detectada', False),
                 errores_validacion=data.get('errores_validacion', []),
+                archivo_url=data.get('archivo_url', ''),
                 fecha_validacion=timezone.now() if data.get('estado_validacion') and data.get('estado_validacion') != 'pendiente' else None,
             )
 
@@ -399,7 +400,7 @@ class RepositoryListDocumentsView(APIView):
 
     def get(self, request):
         try:
-            queryset = DocumentRepository.objects.filter(usuario=request.user).order_by('-fecha_subida')
+            queryset = DocumentRepository.objects.filter(usuario=request.user, estado_validacion='aprobado').order_by('-fecha_subida')
             serializer = DocumentRepositoryListSerializer(queryset, many=True)
             return Response({'success': True, 'total': queryset.count(), 'documentos': serializer.data}, status=status.HTTP_200_OK)
         except Exception as exc:

@@ -181,7 +181,7 @@ export default function HomePage() {
       if (response.usuario.is_staff || response.usuario.is_superuser) {
         router.replace("/dashboard")
       } else if (userRole === "calidad") {
-        router.replace("/dashboard-calidad")
+        router.replace("/dashboard")
       } else if (userRole === "teacher") {
         router.replace("/teacher-dashboard")
       } else {

@@ -557,6 +557,3 @@ export function DashboardCalidadContent({ allowTeacher = false }: { allowTeacher
   )
 }
 
-export default function DashboardCalidadPage() {
-  return <DashboardCalidadContent />
-}

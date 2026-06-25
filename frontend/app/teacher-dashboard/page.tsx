@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { DashboardCalidadContent } from "../dashboard-calidad/page"
+import { DashboardCalidadContent } from "@/components/calidad-content"
 import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight, ExternalLink, Trash2, Search, ChevronUp, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -191,7 +191,7 @@ export default function TeacherDashboardPage() {
     }
 
     if (stored.role === "calidad" || stored.userRole === "calidad") {
-      router.replace("/dashboard-calidad")
+      router.replace("/dashboard")
       return
     }
 

@@ -89,6 +89,7 @@ class DocumentRepositorySaveSerializer(serializers.Serializer):
     logo_detectado = serializers.BooleanField(default=False)
     fecha_detectada = serializers.BooleanField(default=False)
     errores_validacion = serializers.ListField(child=serializers.CharField(), default=list)
+    archivo_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
 
 class DocumentRepositoryListSerializer(serializers.Serializer):

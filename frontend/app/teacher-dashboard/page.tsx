@@ -692,24 +692,24 @@ export default function TeacherDashboardPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       {/* Header */}
-      <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between pl-6 pr-4 py-1.5 sm:pl-8">
+      <header className="border-b border-blue-900 bg-blue-950 shadow-sm">
+        <div className="flex min-h-20 items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
           <button
             onClick={() => setCurrentTab("dashboard")}
-            className="flex items-center gap-2 text-left text-white hover:text-sky-100"
+            className="flex min-w-0 items-center gap-4 text-left text-white hover:text-sky-100"
           >
-            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg bg-transparent p-0.5 sm:h-12 sm:w-12">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1 sm:h-20 sm:w-20 sm:p-1.5">
               <Image
                 src="/uleam-eloy.png"
                 alt="ULEAM"
-                width={48}
-                height={48}
-                className="h-full w-full object-contain"
+                width={128}
+                height={128}
+                className="h-full w-auto object-contain"
                 priority
               />
             </div>
-            <span className="hidden max-w-[16rem] text-xs font-semibold leading-tight sm:inline sm:text-sm">
-              Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM
+            <span className="text-base font-bold leading-tight sm:text-xl">
+              Verificación y Cumplimiento de Estándares ULEAM
             </span>
           </button>
 

@@ -1,3 +1,19 @@
+export type SessionState = {
+  accessToken: string
+  access?: string
+  refreshToken: string
+  username: string
+  email: string
+  nombreCompleto: string
+  cedula?: string
+  mustChangePassword: boolean
+  isStaff?: boolean
+  isSuperuser?: boolean
+  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
+  userRole?: "student" | "teacher" | "calidad"
+  role?: "student" | "teacher" | "calidad"
+} | null
+
 export type DocumentStatus = "aprobado" | "rechazado" | "pendiente"
 export type DocumentType = "digital" | "escaneado" | "desconocido"
 
@@ -90,74 +106,22 @@ export interface AuthRegisterResponse {
   temp_password_expires_at: string | null
 }
 
-export interface GenerateFormatPayload {
-  formato: "practicas" | "vinculacion" | "investigacion" | "rubrica"
-  carrera: "TI" | "SOFT" | "AGRONE" | "AGROPE"
-  semestre: number
-  tipo_practicas?: "PPP1" | "PPP2"
-  celular?: string
-  correo_personal?: string
+export interface Estandar {
+  id: string
+  nombre: string
 }
 
-export interface GenerateFormatResult {
-  blob: Blob
-  codigoDocumento: string | null
+export interface EjeCAC {
+  eje_id: string
+  eje_nombre: string
+  estandares: Estandar[]
 }
 
-export type PppReviewState = "pendiente" | "en_revision" | "aprobado" | "rechazado"
-
-export interface UploadScannedPppResponse {
-  message: string
-  codigo_documento: string
-  estado: string
-  reason: string
-  details?: Record<string, string>
+export interface StandardsResponse {
+  ejes: EjeCAC[]
 }
 
-export interface PppReviewQueueItem {
-  id: number
-  codigo: string
-  usuario_nombre: string
-  usuario_email: string
-  email_institucional: string
-  nombre_estudiante: string
-  cedula_estudiante: string
-  carrera: string
-  semestre: number
-  tipo_practicas: string
-  periodo: string
-  empresa: string
-  supervisor: string
-  celular: string
-  correo_personal: string
-  estado: string
-  motivo_rechazo: string
-  fecha_generacion: string
-  fecha_escaneado: string | null
-  fecha_revision: string | null
-  pdf_original_url?: string | null
-  pdf_escaneado_url?: string | null
-}
-
-export interface PppReviewQueueResponse {
-  items: PppReviewQueueItem[]
-  total: number
-}
-
-export interface PppReviewDecisionPayload {
-  codigo_documento: string
-  accion: "aprobar" | "rechazar"
-  motivo_rechazo?: string
-}
-
-export interface PppReviewDecisionResponse {
-  message: string
-  codigo_documento: string
-  estado: string
-  motivo_rechazo?: string
-}
-
-export type DocumentoInstitucionalType = "memorando" | "horario_docente"
+export type DocumentoInstitucionalType = "memorando" | "horario_docente" | "calendario_actividades" | string
 
 export interface InstitucionalValidationRequest {
   tipo_documento: DocumentoInstitucionalType
@@ -169,6 +133,42 @@ export interface InstitucionalValidationRequest {
 
 export interface InstitucionalValidationResponse {
   estado: "APROBADO" | "RECHAZADO"
+  errores: string[]
+}
+
+export type TipoDocumento = string
+
+export interface DocumentValidationHistoryItem {
+  id: string
+  fileName: string
+  tipo: TipoDocumento
+  tipoDocumento: string
+  eje?: string
+  estandar?: string
+  estado: "APROBADO" | "RECHAZADO" | "PENDIENTE"
+  firmas: number
+  sellos: number
+  logo: boolean
+  fecha: boolean
+  errores?: string[]
+  fechaValidacion?: string
+  firmasDetectadas?: number
+  sellosDetectados?: number
+  archivoUrl?: string
+  timestamp: string
+}
+
+export interface DocumentValidationRequestPayload {
+  tipo_documento: string
+  firmas_detectadas: number
+  sellos_detectados: number
+  logo_detectado: boolean
+  fecha_detectada: boolean
+  archivo_path?: string
+}
+
+export interface DocumentValidationResponsePayload {
+  estado: string
   errores: string[]
 }
 

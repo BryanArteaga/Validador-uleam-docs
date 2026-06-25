@@ -73,9 +73,24 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Si no, usar valores por defecto para desarrollo local con PostgreSQL
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+# Connection reuse for all environments
+CONN_MAX_AGE = int(os.getenv('CONN_MAX_AGE', '120'))
+
+# Common PostgreSQL connection options (keepalives avoid SSL EOF from Neon)
+DB_OPTIONS = {
+    'sslmode': 'require',
+    'keepalives': 1,
+    'keepalives_idle': 30,
+    'keepalives_interval': 10,
+    'keepalives_count': 5,
+    'connect_timeout': 10,
+}
+
 if DATABASE_URL:
-    # Parsing de DATABASE_URL para producción (ej: Heroku)
+    # Parsing de DATABASE_URL para producción (ej: Heroku, Neon)
     tmpPostgres = urlparse(DATABASE_URL)
+    opts = dict(parse_qsl(tmpPostgres.query))
+    opts.update({k: v for k, v in DB_OPTIONS.items() if k not in opts})
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -84,7 +99,8 @@ if DATABASE_URL:
             'PASSWORD': tmpPostgres.password,
             'HOST': tmpPostgres.hostname,
             'PORT': tmpPostgres.port or 5432,
-            'OPTIONS': dict(parse_qsl(tmpPostgres.query)),
+            'OPTIONS': opts,
+            'CONN_MAX_AGE': CONN_MAX_AGE,
         }
     }
 else:
@@ -97,6 +113,8 @@ else:
             'PASSWORD': os.getenv('DB_PASSWORD', 'postgres'),
             'HOST': os.getenv('DB_HOST', 'localhost'),
             'PORT': os.getenv('DB_PORT', '5432'),
+            'OPTIONS': DB_OPTIONS.copy(),
+            'CONN_MAX_AGE': CONN_MAX_AGE,
             'ATOMIC_REQUESTS': True,
         }
     }
@@ -203,9 +221,3 @@ CORS_ALLOW_HEADERS = [
 # File upload
 DATA_UPLOAD_MAX_MEMORY_SIZE = 52428800  # 50MB
 FILE_UPLOAD_MAX_MEMORY_SIZE = 52428800  # 50MB
-
-# settings.py
-STATIC_URL = '/static/'
-
-MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'

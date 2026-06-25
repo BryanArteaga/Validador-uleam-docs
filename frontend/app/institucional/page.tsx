@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Search, Trash2 } from "lucide-react"
+import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"

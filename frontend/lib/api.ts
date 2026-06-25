@@ -10,18 +10,111 @@ import {
   AuthRegisterResponse,
   Document,
   DocumentStatus,
-  GenerateFormatResult,
-  GenerateFormatPayload,
-  PppReviewDecisionPayload,
-  PppReviewDecisionResponse,
-  PppReviewQueueResponse,
-  UploadScannedPppResponse,
   ValidationDifference,
   DocumentValidationRequestPayload,
   DocumentValidationResponsePayload,
 } from "./types"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
+
+// ── Token helpers ──────────────────────────────────────────────
+
+interface StoredSession {
+  accessToken: string
+  refreshToken: string
+  [key: string]: unknown
+}
+
+function getSession(): StoredSession | null {
+  if (typeof window === "undefined") return null
+  const raw = window.localStorage.getItem("uleam-session")
+  if (!raw) return null
+  try {
+    const s = JSON.parse(raw) as StoredSession
+    if (!s.accessToken) s.accessToken = (s as any).access || ""
+    if (!s.refreshToken) s.refreshToken = ""
+    return s
+  } catch {
+    return null
+  }
+}
+
+function isTokenExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]))
+    return payload.exp * 1000 < Date.now()
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Obtiene un access token válido, renovándolo automáticamente si expiró.
+ * Retorna el token o lanza un error si no se puede renovar.
+ */
+export async function getValidAccessToken(): Promise<string> {
+  const session = getSession()
+  if (!session || !session.accessToken || !session.refreshToken) {
+    throw new Error("No hay sesión activa")
+  }
+
+  if (!isTokenExpired(session.accessToken)) {
+    return session.accessToken
+  }
+
+  // Token expirado → renovar
+  const resp = await fetch(`${API_BASE_URL}/auth/refresh/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh: session.refreshToken }),
+  })
+
+  if (!resp.ok) {
+    window.localStorage.removeItem("uleam-session")
+    if (typeof window !== "undefined") {
+      window.location.href = "/"
+    }
+    throw new Error("Sesión expirada. Redirigiendo al inicio...")
+  }
+
+  const data = await resp.json()
+  session.accessToken = data.access
+  window.localStorage.setItem("uleam-session", JSON.stringify(session))
+  return data.access
+}
+
+/**
+ * Wrapper fetch que añade auth y renueva token automáticamente en 401.
+ */
+export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const token = await getValidAccessToken()
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  // Si dio 401, el token pudo expirar entre la verificación y la llamada
+  if (resp.status === 401) {
+    try {
+      const newToken = await getValidAccessToken()  // fuerza refresh
+      const retryResp = await fetch(url, {
+        ...options,
+        headers: {
+          ...options.headers,
+          Authorization: `Bearer ${newToken}`,
+        },
+      })
+      return retryResp
+    } catch {
+      return resp
+    }
+  }
+
+  return resp
+}
 
 // Log API configuration for debugging
 if (typeof window !== 'undefined') {
@@ -130,7 +223,8 @@ export async function getDocuments(): Promise<Document[]> {
  */
 export async function uploadDocument(
   file: File,
-  format: string
+  format: string,
+  signal?: AbortSignal
 ): Promise<Document | null> {
   try {
     const url = `${API_BASE_URL}/documents/`
@@ -145,6 +239,7 @@ export async function uploadDocument(
     const response = await fetch(url, {
       method: "POST",
       body: formData,
+      signal,
     })
 
     if (!response.ok) {
@@ -157,6 +252,10 @@ export async function uploadDocument(
     console.log('[API] Document uploaded successfully:', data.id)
     return convertBackendDocument(data)
   } catch (error) {
+    // Re-throw AbortError so the caller can detect cancellation
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
     const errorMessage = error instanceof Error ? error.message : String(error)
     console.error("[API Error] Error uploading document:", errorMessage)
     
@@ -231,13 +330,18 @@ export async function clearDocumentHistory(accessToken?: string): Promise<boolea
     const url = `${API_BASE_URL}/documents/clear_history/`
     console.log('[API] Clearing history from:', url)
     
-    const response = await fetch(url, {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-    })
+    const response = accessToken
+      ? await fetch(url, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : await authFetch(url, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+        })
 
     if (!response.ok) {
       const errorData = await response.text()
@@ -303,13 +407,14 @@ export async function loginUser(
 
 export async function changePassword(
   payload: AuthChangePasswordPayload,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<{ message: string }> {
+  const token = accessToken || await getValidAccessToken()
   const response = await fetch(`${API_BASE_URL}/auth/change-password/`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(payload),
   })
@@ -353,15 +458,16 @@ export async function resendTemporaryPassword(
 
 export async function downloadTemplateWithData(
   templateName: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE_URL}/templates/${templateName}/`, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-      },
-    })
+    const response = await (accessToken
+      ? fetch(`${API_BASE_URL}/templates/${templateName}/`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+      : authFetch(`${API_BASE_URL}/templates/${templateName}/`, { method: 'GET' })
+    )
 
     if (!response.ok) {
       throw new Error(`No se pudo descargar el template: ${response.statusText}`)
@@ -386,16 +492,19 @@ export async function downloadTemplateWithData(
 /**
  * Get repository list for the authenticated user
  */
-export async function getRepositoryList(accessToken: string) {
+export async function getRepositoryList(accessToken?: string) {
   const url = `${API_BASE_URL.replace('/api','')}/api/repository/list/`;
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-    })
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : authFetch(url, { headers: { 'Content-Type': 'application/json' } })
+    )
 
     if (!response.ok) {
       const text = await response.text()
@@ -411,20 +520,57 @@ export async function getRepositoryList(accessToken: string) {
   }
 }
 
+export async function deleteRepositoryDocument(id: string | number, accessToken?: string): Promise<boolean> {
+  const url = `${API_BASE_URL.replace('/api','')}/api/repository/delete/${id}/`;
+  try {
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : authFetch(url, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+        })
+    )
+
+    if (!response.ok) {
+      const text = await response.text()
+      console.error(`[API] Failed to delete repository document: ${response.status} ${text}`)
+      return false
+    }
+
+    return true
+  } catch (error) {
+    console.error('[API] deleteRepositoryDocument error', error)
+    return false
+  }
+}
+
 /**
  * Save validated document metadata into institutional repository (simulado)
  */
-export async function saveRepository(payload: any, accessToken: string) {
+export async function saveRepository(payload: any, accessToken?: string) {
   const url = `${API_BASE_URL.replace('/api','')}/api/repository/save/`;
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify(payload),
-    })
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(payload),
+        })
+      : authFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+    )
 
     if (!response.ok) {
       const text = await response.text()
@@ -438,106 +584,20 @@ export async function saveRepository(payload: any, accessToken: string) {
   }
 }
 
-export async function generateFormatPdf(
-  payload: GenerateFormatPayload,
-  accessToken: string,
-): Promise<GenerateFormatResult> {
-  const response = await fetch(`${API_BASE_URL}/formats/generate-pdf/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(payload),
-  })
-
-  if (!response.ok) {
-    let message = 'No se pudo generar el formato.'
-    try {
-      const data = await response.json()
-      message = data?.detail || data?.message || JSON.stringify(data)
-    } catch {
-      // Keep fallback message
-    }
-    throw new Error(message)
+/**
+ * Fetch the CAC standards catalog (ejes + estandares)
+ */
+export async function fetchStandards() {
+  const url = `${API_BASE_URL}/standards/`;
+  try {
+    const response = await fetch(url, { method: 'GET' })
+    if (!response.ok) throw new Error(`Failed to fetch standards: ${response.status}`)
+    const data = await response.json()
+    return data.ejes || []
+  } catch (error) {
+    console.error('[API] fetchStandards error', error)
+    return []
   }
-
-  return {
-    blob: await response.blob(),
-    codigoDocumento:
-      response.headers.get('X-Documento-Codigo') ||
-      response.headers
-        .get('Content-Disposition')
-        ?.match(/filename="?([^";]+)"?$/i)
-        ?.[1]
-        ?.replace(/\.pdf$/i, '' ) ||
-      null,
-  }
-}
-
-export async function uploadScannedPppPdf(
-  file: File,
-  codigoDocumento: string,
-  accessToken: string,
-): Promise<UploadScannedPppResponse> {
-  const formData = new FormData()
-  formData.append('codigo_documento', codigoDocumento)
-  formData.append('pdf_escaneado', file)
-
-  const response = await fetch(`${API_BASE_URL}/formats/upload-scanned/`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: formData,
-  })
-
-  const data = await response.json().catch(() => ({}))
-
-  if (!response.ok) {
-    throw new Error(data?.message || data?.reason || data?.detail || 'No se pudo subir el PDF escaneado')
-  }
-
-  return data as UploadScannedPppResponse
-}
-
-export async function getPppReviewQueue(accessToken: string): Promise<PppReviewQueueResponse> {
-  const response = await fetch(`${API_BASE_URL}/formats/review-queue/`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  })
-
-  const data = await response.json().catch(() => ({}))
-
-  if (!response.ok) {
-    throw new Error(data?.detail || 'No se pudo cargar la cola de revisión')
-  }
-
-  return data as PppReviewQueueResponse
-}
-
-export async function submitPppReviewDecision(
-  payload: PppReviewDecisionPayload,
-  accessToken: string,
-): Promise<PppReviewDecisionResponse> {
-  const response = await fetch(`${API_BASE_URL}/formats/review-queue/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(payload),
-  })
-
-  const data = await response.json().catch(() => ({}))
-
-  if (!response.ok) {
-    throw new Error(data?.detail || data?.motivo_rechazo || data?.message || 'No se pudo procesar la revisión')
-  }
-
-  return data as PppReviewDecisionResponse
 }
 
 /**
@@ -545,16 +605,23 @@ export async function submitPppReviewDecision(
  */
 export async function validateDocument(
   payload: DocumentValidationRequestPayload,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<DocumentValidationResponsePayload> {
-  const response = await fetch(`${API_BASE_URL}/validate-document/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(payload),
-  })
+  const response = await (accessToken
+    ? fetch(`${API_BASE_URL}/validate-document/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      })
+    : authFetch(`${API_BASE_URL}/validate-document/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+  )
 
   const data = await response.json().catch(() => ({}))
 

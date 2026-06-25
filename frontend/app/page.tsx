@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, LogIn, Eye, EyeOff } from "lucide-react"
+import { ChevronDown, CheckCircle2, CircleAlert, LogOut, LogIn, Eye, EyeOff } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -120,7 +120,7 @@ export default function HomePage() {
       if (stored.institucionalRole === "docente") {
         router.replace("/institucional")
       } else if (stored.isStaff || stored.isSuperuser) {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else if (stored.userRole === "student") {
         window.localStorage.removeItem("uleam-session")
         setSession(null)
@@ -179,9 +179,9 @@ export default function HomePage() {
       
       // Redireccionar según el tipo de usuario
       if (response.usuario.is_staff || response.usuario.is_superuser) {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else if (userRole === "calidad") {
-        router.replace("/dashboard-calidad")
+        router.replace("/teacher-dashboard")
       } else if (userRole === "teacher") {
         router.replace("/teacher-dashboard")
       } else {
@@ -247,7 +247,7 @@ export default function HomePage() {
       setShowRolSelectionModal(false)
 
       if (rol === "revisor") {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else {
         setCurrentScreen("dashboard")
         setNotice({
@@ -301,25 +301,25 @@ export default function HomePage() {
   }
 
   const Header = () => (
-    <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
-      <div className="mx-2 flex items-center justify-between px-0 py-4">
+    <header className="border-b border-blue-900 bg-blue-950 shadow-sm">
+      <div className="flex min-h-20 items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <button
           onClick={() => {
             router.replace("/")
           }}
-          className="flex items-center gap-3 text-xl font-bold text-white hover:text-sky-100"
+          className="flex min-w-0 items-center gap-4 text-left font-bold text-white hover:text-sky-100"
         >
-          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1.5">
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1 sm:h-20 sm:w-20 sm:p-1.5">
             <Image
               src="/uleam-eloy.png"
               alt="ULEAM"
-                  width={128}
-                  height={128}
-                  className="h-32 w-32 object-contain"
+              width={128}
+              height={128}
+              className="h-full w-auto object-contain"
               priority
             />
           </div>
-          <span className="hidden sm:inline">Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM</span>
+          <span className="text-base leading-tight sm:text-xl">Verificación y Cumplimiento de Estándares ULEAM</span>
         </button>
 
         {session && (
@@ -375,30 +375,30 @@ export default function HomePage() {
       <main className="min-h-screen bg-slate-50">
         <Header />
 
-        <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-2xl items-center justify-center px-4 py-12 sm:px-6">
-          <Card className="w-full max-w-xl border-slate-200 bg-white shadow-lg">
-            <CardHeader className="pb-2 text-center sm:pb-4">
-              <div className="mb-5 flex justify-center">
+        <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
+          <Card className="w-full max-w-md border-blue-900 bg-blue-950 text-white shadow-lg">
+            <CardHeader className="pb-2 text-center sm:pb-3">
+              <div className="mb-4 flex justify-center">
                 <Image
-                  src="/logouleam.webp"
+                  src="/uleam-eloy.png"
                   alt="ULEAM"
-                  width={144}
-                  height={144}
-                  className="h-36 w-36 object-contain"
+                  width={112}
+                  height={112}
+                  className="h-28 w-auto object-contain"
                   priority
                 />
               </div>
-              <CardDescription className="text-base">Verificación y Cumplimiento de Documentos</CardDescription>
+              <CardDescription className="text-sm text-white/90 sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
             </CardHeader>
 
-            <CardContent className="px-6 pb-6 sm:px-8 sm:pb-8">
-              <div className="space-y-5">
+            <CardContent className="px-5 pb-5 sm:px-7 sm:pb-7">
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="login_correo">Correo institucional</Label>
                   <Input
                     id="login_correo"
                     autoComplete="off"
-                    placeholder="e1234567890@live.uleam.edu.ec"
+                    placeholder="Ingresa tu correo"
                     {...loginForm.register("correo_institucional")}
                   />
                   {loginForm.formState.errors.correo_institucional && (
@@ -434,7 +434,7 @@ export default function HomePage() {
                   )}
                 </div>
 
-                <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 hover:bg-slate-800">
+                <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800">
                   <LogIn className="h-4 w-4" />
                   Iniciar sesión
                 </Button>

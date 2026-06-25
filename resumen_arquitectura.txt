@@ -1,0 +1,106 @@
+================================================================================
+                    RESUMEN DETALLADO DE LA ARQUITECTURA
+                SISTEMA DE VALIDACIÓN DE DOCUMENTOS - ULEAM
+================================================================================
+
+Este documento contiene un análisis detallado y estructurado de la arquitectura
+del proyecto de validación de documentos institucionales (Validador-uleam-docs), 
+desglosando tanto el backend en Django como el frontend en Next.js.
+
+--------------------------------------------------------------------------------
+1. RESUMEN EJECUTIVO Y ARQUITECTURA GENERAL
+--------------------------------------------------------------------------------
+El sistema está diseñado bajo un modelo desacoplado:
+- Backend: API REST desarrollada con Django y Django REST Framework (DRF), encargada 
+  del procesamiento pesado, la validación inteligente de documentos (mediante OCR, 
+  procesamiento de imágenes y análisis heurístico de PDFs), la gestión de plantillas 
+  de formato, y el almacenamiento y seguridad de los datos.
+- Frontend: Una aplicación SPA/SSR construida en Next.js utilizando el App Router 
+  de React, TypeScript y Tailwind CSS, ofreciendo interfaces de usuario altamente 
+  interactivas, dashboards diferenciados por roles y flujos fluidos de carga y 
+  visualización de resultados.
+
+--------------------------------------------------------------------------------
+2. DETALLE DE LA ARQUITECTURA DEL BACKEND (DJANGO)
+--------------------------------------------------------------------------------
+Ubicación: Carpeta `backend/`
+
+A. Configuración Principal (`backend/config/`):
+   - `settings.py`: Contiene la configuración global, incluyendo la habilitación de CORS
+     (`django-cors-headers`), la base de datos (por defecto SQLite/PostgreSQL), la 
+     configuración de JWT para autenticación, y las rutas de archivos multimedia y estáticos.
+   - `urls.py`: Enrutador global de la API.
+
+B. Aplicación Principal de Documentos (`backend/documents/`):
+   - `models.py`:
+     * Define los tipos de documentos institucionales soportados (por ejemplo, perfiles 
+       de egreso, proyectos curriculares, syllabus, planes formativos, actas, etc.) 
+       divididos en 5 Ejes del CAC (Aseguramiento de Calidad): Currículo, Docencia, 
+       Investigación, Vinculación con la Sociedad, y Funciones.
+     * `FormatTemplate`: Permite configurar dinámicamente plantillas de formato que 
+       especifican qué elementos buscar por palabra clave (JSONField), firmas mínimas, 
+       sellos mínimos, si requiere logo, fecha, etc.
+     * `Document` y `DocumentValidationResult`: Almacenan los metadatos de los documentos
+       cargados y los resultados detallados del motor de validación.
+   - `views.py` / `urls.py`:
+     * Implementan endpoints para la carga de documentos, la consulta de estados, 
+       la gestión de plantillas y la ejecución del motor de validación.
+     * Posee módulos específicos para la autenticación basada en JWT (`auth_views.py`, 
+       `auth_serializers.py`, `auth_utils.py`).
+
+C. Motor de Validación (`backend/validators/`):
+   - `document_validator.py`:
+     * Implementa la clase principal `DocumentValidator`.
+     * Desacoplado e híbrido: Puede ejecutarse pasándole datos previamente extraídos
+       o un archivo local de PDF para su análisis.
+     * Integraciones avanzadas:
+       - `pdfplumber` / `fitz (PyMuPDF)`: Para extracción directa de texto digital de alta precisión.
+       - `pytesseract` + `pdf2image`: Para aplicar OCR (Optical Character Recognition) a
+         documentos escaneados o imágenes embebidas dentro de PDFs.
+       - Heurísticas de firmas/sellos y validación de expresiones regulares de fechas,
+         logos institucionales de la Uleam, y coincidencia difusa (`difflib`) de palabras clave.
+
+--------------------------------------------------------------------------------
+3. DETALLE DE LA ARQUITECTURA DEL FRONTEND (NEXT.JS)
+--------------------------------------------------------------------------------
+Ubicación: Carpeta `frontend/`
+
+La interfaz de usuario está estructurada bajo las convenciones modernas de Next.js (versión 14+ con App Router).
+
+A. Enrutamiento y Páginas (`frontend/app/`):
+   - `layout.tsx` & `globals.css`: Layout raíz que establece la tipografía, estilos base 
+     de Tailwind y el tema global de la aplicación.
+   - `page.tsx`: Landing page o página principal del validador.
+   - Dashboards específicos según el Rol del usuario:
+     * `dashboard/page.tsx`: Dashboard general de usuario/estudiante.
+     * `dashboard-calidad/page.tsx`: Dashboard para personal de Aseguramiento de la Calidad.
+     * `dashboard-revisor/page.tsx`: Dashboard para el Revisor/Validador de documentos.
+     * `teacher-dashboard/page.tsx`: Dashboard enfocado en Docentes.
+     * `institucional/page.tsx`: Panel institucional.
+
+B. Componentes y Capas de Soporte:
+   - `components/`: Contiene botones, formularios, tablas, modales y visualizadores 
+     de PDF o de resultados de validación optimizados.
+   - `hooks/`: Custom hooks de React para manejar llamadas de red, estado de autenticación,
+     y lógica repetitiva de los formularios de carga de documentos.
+   - `lib/`: Configuraciones de utilidades, clientes de API (Axios/Fetch), y constantes.
+
+--------------------------------------------------------------------------------
+4. DIAGRAMA DE FLUJO DE DATOS DEL SISTEMA (CARGA Y VALIDACIÓN)
+--------------------------------------------------------------------------------
+
+   [Usuario/Docente/Calidad]  --- Carga Documento (PDF/Imagen) --->  [Frontend Next.js]
+                                                                            │
+   [Frontend Next.js]  <--- Retorna Resultado Detallado (JSON) <---  [API REST Django]
+                                                                            │
+                                                                 (En el Backend: Django)
+                                                                            │
+                                                                 [DocumentValidator]
+                                                                  ├── Extrae Texto (pdfplumber)
+                                                                  ├── Si es escaneado -> Aplica OCR (pytesseract)
+                                                                  ├── Verifica Firmas, Sellos y Logos
+                                                                  └── Evalúa Reglas del Template de Formato
+
+================================================================================
+¡Listo para continuar con las instrucciones de desarrollo!
+================================================================================

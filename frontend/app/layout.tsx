@@ -18,8 +18,8 @@ export const metadata: Metadata = {
         media: '(prefers-color-scheme: dark)',
       },
       {
-        url: '/uleam.svg',
-        type: 'image/svg+xml',
+        url: '/uleam.png',
+        type: 'image/png',
       },
     ],
     apple: '/apple-icon.png',

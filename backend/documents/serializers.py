@@ -10,14 +10,6 @@ from validators.document_validator import (
 )
 
 
-class FormatTemplateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = FormatTemplate
-        fields = ['id', 'nombre', 'descripcion', 'tipo_documento', 'permitir_sin_ocr',
-                  'min_firmas', 'min_sellos', 'requiere_logo', 'requiere_fecha',
-                  'elementos_requeridos', 'activa']
-
-
 class DocumentSerializer(serializers.ModelSerializer):
     usuario_nombre = serializers.CharField(source='usuario.username', read_only=True)
     plantilla_nombre = serializers.CharField(write_only=True, required=False)

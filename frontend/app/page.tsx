@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, LogIn, Eye, EyeOff } from "lucide-react"
+import { ChevronDown, CheckCircle2, CircleAlert, LogOut, LogIn, Eye, EyeOff } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -120,7 +120,7 @@ export default function HomePage() {
       if (stored.institucionalRole === "docente") {
         router.replace("/institucional")
       } else if (stored.isStaff || stored.isSuperuser) {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else if (stored.userRole === "student") {
         window.localStorage.removeItem("uleam-session")
         setSession(null)
@@ -179,7 +179,7 @@ export default function HomePage() {
       
       // Redireccionar según el tipo de usuario
       if (response.usuario.is_staff || response.usuario.is_superuser) {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else if (userRole === "calidad") {
         router.replace("/dashboard-calidad")
       } else if (userRole === "teacher") {
@@ -247,7 +247,7 @@ export default function HomePage() {
       setShowRolSelectionModal(false)
 
       if (rol === "revisor") {
-        router.replace("/reviewer")
+        router.replace("/dashboard")
       } else {
         setCurrentScreen("dashboard")
         setNotice({

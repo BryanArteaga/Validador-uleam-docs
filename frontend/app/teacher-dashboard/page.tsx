@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken } from "@/lib/api"
 import type {
   DocumentValidationHistoryItem,
   EjeCAC,
@@ -114,6 +114,11 @@ export default function TeacherDashboardPage() {
   const [validationResult, setValidationResult] = useState<{
     estado: "PENDIENTE" | "APROBADO" | "RECHAZADO"
     errores: string[]
+    firmasDetectadas: number
+    sellosDetectados: number
+    minFirmas: number
+    minSellos: number
+    elementoStatus: Record<string, boolean | number | string | null>
   } | null>(null)
   const [savedRuta, setSavedRuta] = useState<string | null>(null)
 
@@ -125,6 +130,14 @@ export default function TeacherDashboardPage() {
   // Repository documents fetched from backend (raw shape)
   const [repositoryDocs, setRepositoryDocs] = useState<any[]>([])
   const [selectedFolder, setSelectedFolder] = useState<string>('')
+
+  // Auto-redirect after approved validation
+  useEffect(() => {
+    if (validationResult?.estado === "APROBADO") {
+      const timer = setTimeout(() => setCurrentTab("repositorio"), 4000)
+      return () => clearTimeout(timer)
+    }
+  }, [validationResult?.estado])
 
   const getEstandaresForEje = (ejeId: string) => {
     const eje = ejesCatalogo.find(e => e.eje_id === ejeId)
@@ -167,13 +180,13 @@ export default function TeacherDashboardPage() {
         }
       }
       setLoadingStandards(false)
-      await refreshRepositoryList(stored.accessToken)
+      await refreshRepositoryList()
     })()
   }, [router])
 
-  const refreshRepositoryList = async (accessToken: string) => {
+  const refreshRepositoryList = async () => {
     try {
-      const docs = await getRepositoryList(accessToken)
+      const docs = await getRepositoryList()
       setRepositoryDocs(docs || [])
       return docs || []
     } catch (e) {
@@ -311,24 +324,26 @@ export default function TeacherDashboardPage() {
 
       const result = {
         estado: (uploaded.status || 'pendiente').toUpperCase() as "PENDIENTE" | "APROBADO" | "RECHAZADO",
-        errores: uploaded.rejectionReason
-          ? [uploaded.rejectionReason]
-          : (uploaded.differences || []).map((difference) => difference.problema).filter(Boolean),
+        errores: (uploaded.differences || []).map((difference) => difference.problema).filter(Boolean),
+        firmasDetectadas: (uploaded as any).elementoStatus?.firmas_detectadas ?? 0,
+        sellosDetectados: (uploaded as any).elementoStatus?.sellos_detectados ?? 0,
+        minFirmas: (uploaded as any).elementoStatus?.min_firmas ?? 0,
+        minSellos: (uploaded as any).elementoStatus?.min_sellos ?? 0,
+        elementoStatus: (uploaded as any).elementoStatus ?? {},
       }
 
       setValidationResult(result)
 
       if (result.estado === "APROBADO") {
-        const latestRepoDocs = await refreshRepositoryList(session.accessToken)
+        const latestRepoDocs = await refreshRepositoryList()
         const approvedRepo = latestRepoDocs.find((doc: any) => String(doc.nombre_documento || doc.fileName || '').includes(fileName))
         const ruta = approvedRepo?.ruta_repositorio || approvedRepo?.rutaRepositorio || uploaded.fileUrl || null
         if (ruta) setSavedRuta(ruta)
-        setCurrentTab("repositorio")
       }
 
       // Add to history
-      const detectedFirmas = (uploaded as any).elementoStatus?.firmas_detectadas ?? validationCounts.firmasDetectadas
-      const detectedSellos = (uploaded as any).elementoStatus?.sellos_detectados ?? validationCounts.sellosDetectados
+      const detectedFirmas = (uploaded as any).elementoStatus?.firmas_detectadas ?? 0
+      const detectedSellos = (uploaded as any).elementoStatus?.sellos_detectados ?? 0
 
       const newHistoryItem: DocumentValidationHistoryItem = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -340,8 +355,8 @@ export default function TeacherDashboardPage() {
         estado: result.estado as "PENDIENTE" | "APROBADO" | "RECHAZADO",
         firmas: detectedFirmas,
         sellos: detectedSellos,
-        logo: true,
-        fecha: true,
+        logo: (uploaded as any).elementoStatus?.logo_detectado ?? true,
+        fecha: (uploaded as any).elementoStatus?.fecha_detectada ?? true,
         errores: result.errores,
         fechaValidacion: new Date().toISOString(),
         firmasDetectadas: detectedFirmas,
@@ -374,19 +389,10 @@ export default function TeacherDashboardPage() {
   }
 
   const handleClearAllDocuments = async () => {
-    if (!session?.accessToken) {
-      setNotice({
-        kind: "error",
-        title: "Error de autenticación",
-        description: "Inicia sesión nuevamente",
-      })
-      return
-    }
-
     const confirmed = window.confirm("¿Seguro que deseas borrar todo el historial y el repositorio institucional de este usuario?")
     if (!confirmed) return
 
-    const ok = await clearDocumentHistory(session.accessToken)
+    const ok = await clearDocumentHistory()
     if (ok) {
       setValidationHistory([])
       setRepositoryDocs([])
@@ -400,7 +406,7 @@ export default function TeacherDashboardPage() {
         title: "Limpieza completa",
         description: "Se eliminaron el historial y los documentos del repositorio.",
       })
-      await refreshRepositoryList(session.accessToken)
+      await refreshRepositoryList()
     } else {
       setNotice({
         kind: "error",
@@ -408,13 +414,6 @@ export default function TeacherDashboardPage() {
         description: "Intenta nuevamente.",
       })
     }
-  }
-
-  const validationCounts = {
-    firmasDetectadas: 1,
-    sellosDetectados: 1,
-    logoDetectado: true,
-    fechaDetectada: true,
   }
 
   const getStatusBadgeColor = (estado: "PENDIENTE" | "APROBADO" | "RECHAZADO") => {
@@ -777,18 +776,10 @@ export default function TeacherDashboardPage() {
               )}
 
               {validationResult && !validatingDocument && (
-                <Card
-                  className={`border bg-white shadow-lg overflow-hidden ${
-                    validationResult.estado === "APROBADO"
-                      ? "border-green-400"
-                      : validationResult.estado === "RECHAZADO"
-                        ? "border-red-400"
-                        : "border-yellow-400"
-                  }`}
-                >
+                <Card className="border bg-white shadow-lg overflow-hidden">
                   {/* Header con gradiente */}
                   <div
-                    className={`p-5 ${
+                    className={`p-6 text-center ${
                       validationResult.estado === "APROBADO"
                         ? "bg-gradient-to-r from-green-600 to-emerald-700"
                         : validationResult.estado === "RECHAZADO"
@@ -796,32 +787,29 @@ export default function TeacherDashboardPage() {
                           : "bg-gradient-to-r from-yellow-500 to-amber-600"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20">
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/20">
                         {validationResult.estado === "APROBADO" ? (
-                          <Check className="h-6 w-6 text-white" />
+                          <Check className="h-8 w-8 text-white" />
                         ) : validationResult.estado === "RECHAZADO" ? (
-                          <X className="h-6 w-6 text-white" />
+                          <X className="h-8 w-8 text-white" />
                         ) : (
-                          <Clock className="h-6 w-6 text-white" />
+                          <Clock className="h-8 w-8 text-white" />
                         )}
                       </div>
-                      <div>
-                        <p className="text-lg font-bold text-white">
-                          {validationResult.estado === "APROBADO"
-                            ? "Documento Aprobado"
-                            : validationResult.estado === "RECHAZADO"
-                              ? "Documento Rechazado"
-                              : "Documento Pendiente"}
-                        </p>
-                        <p className="text-sm text-white/80">{fileName}</p>
-                      </div>
+                      <p className="text-xl font-bold text-white">
+                        {validationResult.estado === "APROBADO"
+                          ? "Documento Aprobado"
+                          : validationResult.estado === "RECHAZADO"
+                            ? "Documento Rechazado"
+                            : "Documento Pendiente"}
+                      </p>
                     </div>
                   </div>
 
-                  <CardContent className="p-5 space-y-4">
+                  <CardContent className="p-6 space-y-6">
                     {/* Ruta documental */}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex justify-center gap-2">
                       <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300">
                         {selectedEje ? getEjeNombre(selectedEje) : '—'}
                       </Badge>
@@ -831,56 +819,62 @@ export default function TeacherDashboardPage() {
                     </div>
 
                     {/* Indicadores visuales */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className={`rounded-xl border p-4 ${validationResult.estado === "APROBADO" ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Firmas</p>
-                          {validationResult.estado === "APROBADO" ? (
-                            <Check className="h-4 w-4 text-emerald-600" />
-                          ) : (
-                            <X className="h-4 w-4 text-red-600" />
-                          )}
+                    <div className="flex justify-center gap-6">
+                      {(validationResult.minFirmas > 0 || validationResult.firmasDetectadas > 0) && (
+                        <div className="text-center">
+                          <p className={`text-3xl font-bold ${
+                            validationResult.firmasDetectadas >= validationResult.minFirmas
+                              ? 'text-emerald-600'
+                              : 'text-red-600'
+                          }`}>
+                            {validationResult.firmasDetectadas ?? 0}
+                          </p>
+                          <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Firmas</p>
                         </div>
-                        <p className="text-2xl font-bold text-slate-900">{validationCounts.firmasDetectadas}</p>
-                        <p className="text-xs text-slate-500">detectadas</p>
-                      </div>
-                      <div className={`rounded-xl border p-4 ${validationResult.estado === "APROBADO" ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Sellos</p>
-                          {validationResult.estado === "APROBADO" ? (
-                            <Check className="h-4 w-4 text-emerald-600" />
-                          ) : (
-                            <X className="h-4 w-4 text-red-600" />
-                          )}
-                        </div>
-                        <p className="text-2xl font-bold text-slate-900">{validationCounts.sellosDetectados}</p>
-                        <p className="text-xs text-slate-500">detectados</p>
-                      </div>
+                      )}
+                      {(validationResult.minSellos > 0 || validationResult.sellosDetectados > 0) && (
+                        <>
+                          <div className="w-px bg-slate-200" />
+                          <div className="text-center">
+                            <p className="text-3xl font-bold text-emerald-600">{validationResult.sellosDetectados}</p>
+                            <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">Sellos</p>
+                          </div>
+                        </>
+                      )}
                     </div>
 
-                    {/* Element status bar */}
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Elementos detectados</p>
-                      <div className="space-y-1.5">
-                        {['fecha', 'codigo', 'logo', 'firma', 'contenido', 'sello'].map((el) => {
-                          const found = validationResult.estado === "APROBADO"
-                          return (
-                            <div key={el} className="flex items-center gap-2">
-                              {found ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              ) : (
-                                <X className="h-3.5 w-3.5 text-red-500" />
-                              )}
-                              <span className="text-xs capitalize text-slate-700">{el}</span>
-                            </div>
-                          )
-                        })}
+                    {/* Elementos detectados */}
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3 text-center">Elementos detectados</p>
+                      <div className="flex flex-wrap justify-center gap-2">
+                          {Object.entries(validationResult.elementoStatus || {})
+                            .filter(([k]) => {
+                              if (k === 'sello' && validationResult.minSellos === 0) return false;
+                              if (k === 'firma' && validationResult.minFirmas === 0) return false;
+                              return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones';
+                            })
+                          .map(([el, found]) => (
+                            <span
+                              key={el}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
+                                found
+                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                  : 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                              }`}
+                            >
+                              {found
+                                ? <Check className="h-3 w-3" />
+                                : <X className="h-3 w-3" />
+                              }
+                              {el}
+                            </span>
+                          ))}
                       </div>
                     </div>
 
                     {/* Errores */}
                     {validationResult.errores.length > 0 && (
-                      <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                      <div className="rounded-lg border border-red-200 bg-red-50 p-4">
                         <p className="text-xs font-semibold text-red-900 mb-2">Errores encontrados:</p>
                         <ul className="space-y-1">
                           {validationResult.errores.map((error, idx) => (
@@ -893,12 +887,24 @@ export default function TeacherDashboardPage() {
                       </div>
                     )}
 
-                    {savedRuta && (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                        <p className="text-xs font-semibold text-slate-900">Guardado en repositorio:</p>
-                        <p className="text-xs text-slate-600 break-all mt-1">{savedRuta}</p>
-                      </div>
-                    )}
+                    {/* Botones de acción */}
+                    <div className="flex justify-center gap-3 pt-2">
+                      {validationResult.estado === "APROBADO" && (
+                        <Button
+                          onClick={() => setCurrentTab("repositorio")}
+                          className="bg-emerald-600 hover:bg-emerald-700 gap-2"
+                        >
+                          Ir al Repositorio
+                          <ChevronRight className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        onClick={() => setValidationResult(null)}
+                      >
+                        {validationResult.estado === "APROBADO" ? "Cerrar" : "Reintentar"}
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               )}
@@ -984,7 +990,7 @@ export default function TeacherDashboardPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs text-slate-400 hidden sm:inline">{item.fechaValidacion ? new Date(item.fechaValidacion).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                            <span className="text-xs text-slate-400 hidden sm:inline">{item.fechaValidacion ? new Date(item.fechaValidacion).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>
                             {isExpanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
                           </div>
                         </div>
@@ -997,10 +1003,12 @@ export default function TeacherDashboardPage() {
                                 <span className="text-slate-500">Firmas:</span>
                                 <span className={`font-medium ${(item.firmasDetectadas || 0) > 0 ? 'text-green-700' : 'text-red-600'}`}>{item.firmasDetectadas || 0}</span>
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-slate-500">Sellos:</span>
-                                <span className={`font-medium ${(item.sellosDetectados || 0) > 0 ? 'text-green-700' : 'text-red-600'}`}>{item.sellosDetectados || 0}</span>
-                              </div>
+                              {(item.sellosDetectados || 0) > 0 && (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-slate-500">Sellos:</span>
+                                  <span className="font-medium text-green-700">{item.sellosDetectados}</span>
+                                </div>
+                              )}
                               <div className="flex items-center gap-1.5">
                                 <span className="text-slate-500">Logo:</span>
                                 {item.logo ? <Check className="h-3.5 w-3.5 text-green-600" /> : <X className="h-3.5 w-3.5 text-red-500" />}
@@ -1181,7 +1189,7 @@ export default function TeacherDashboardPage() {
                               <div className="min-w-0">
                                 <div className="text-sm font-medium text-slate-900 truncate">{getCleanDocumentName(doc)}</div>
                                 <div className="text-xs text-slate-500">{getEjeLabel(doc)} &gt; {getEstandarLabel(doc)}</div>
-                                <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES')}</div>
+                                <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
                               </div>
                             </div>
                             <div className="flex items-center gap-4 shrink-0">

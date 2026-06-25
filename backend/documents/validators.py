@@ -3,6 +3,7 @@ Document validators for ULEAM document validation
 """
 import re
 import os
+import json
 from typing import Dict, List, Tuple, Optional
 from PIL import Image, ImageStat
 import io
@@ -11,7 +12,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Try to import pytesseract for OCR
 try:
     import pytesseract
     PYTESSERACT_AVAILABLE = True
@@ -19,7 +19,6 @@ except ImportError:
     PYTESSERACT_AVAILABLE = False
     print("WARNING: pytesseract not available. OCR features will be limited.")
 
-# Try to import pdf2image for PDF processing
 try:
     from pdf2image import convert_from_bytes
     PDF2IMAGE_AVAILABLE = True
@@ -27,228 +26,365 @@ except ImportError:
     PDF2IMAGE_AVAILABLE = False
     print("WARNING: pdf2image not available. PDF validation will be limited.")
 
+try:
+    import fitz
+    PYMUPDF_AVAILABLE = True
+except ImportError:
+    PYMUPDF_AVAILABLE = False
+    print("WARNING: PyMuPDF not available. Digital PDF validation will be limited.")
+
+
+def get_cac_standards() -> Dict:
+    """Load CAC standards rules from JSON file (reads from disk each call)."""
+    path = os.path.join(os.path.dirname(__file__), 'cac_standards.json')
+    if os.path.exists(path):
+        try:
+            with open(path, 'r') as f:
+                return json.load(f)
+        except Exception as e:
+            logger.error(f"Error loading CAC standards: {e}")
+    return {}
+
+
+CAC_STANDARDS = get_cac_standards()
+
+
+# Generic keywords required for all document types (institutional format)
+GENERIC_KEYWORDS = {
+    'fecha': ['fecha', 'date', 'fecha de', 'del', 'al', 'agosto', 'septiembre', 'enero', 'febrero', 'marzo', 'junio', 'julio', 'octubre', 'noviembre', 'diciembre'],
+    'codigo': ['codigo', 'code', 'documento', 'doc', 'PAA', 'PGA', 'OCS', 'PAA-'],
+    'logo': ['uleam', 'logo', 'universidad', 'escuela', 'universidad técnica', 'técnica del estado'],
+    'firma': ['firma', 'signature', 'signed', 'firmado', 'rúbrica', 'licenciado', 'abogado', 'rector', 'vicerrector'],
+    'contenido': ['contenido', 'content', 'actividades', 'académico', 'asignatura', 'docente', 'estudiante', 'carrera'],
+    'sello': ['sello', 'seal', 'stamp', 'timbre', 'oficial', 'autenticidad'],
+}
+
 
 class DocumentValidator:
     """Validates ULEAM documents for required elements"""
-    
-    # Pattern for ULEAM document codes (e.g., PAA-01-F-002)
+
     CODE_PATTERN = r'[A-Z]{2,4}-\d{2}-[A-Z]-\d{3}'
-    
-    # Keywords to search for in document
-    REQUIRED_ELEMENTS = {
-        'fecha': ['fecha', 'date', 'fecha de', 'del', 'al', 'agosto', 'septiembre', 'enero', 'febrero', 'marzo', 'junio', 'julio', 'octubre', 'noviembre', 'diciembre'],
-        'codigo': ['codigo', 'code', 'documento', 'doc', 'PAA', 'PGA', 'OCS', 'PAA-'],
-        'logo': ['uleam', 'logo', 'universidad', 'escuela', 'universidad técnica', 'técnica del estado'],
-        'firma': ['firma', 'signature', 'signed', 'firmado', 'rúbrica', 'licenciado', 'abogado', 'rector', 'vicerrector'],
-        'contenido': ['contenido', 'content', 'actividades', 'académico', 'asignatura', 'docente', 'estudiante', 'carrera'],
-        'sello': ['sello', 'seal', 'stamp', 'timbre', 'oficial', 'autenticidad']
-    }
-    
+    REQUIRED_ELEMENTS = dict(GENERIC_KEYWORDS)
+
     @staticmethod
     def validate_with_template(file_path: str, template_data: Optional[Dict] = None, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
-        Validar PDF con una plantilla específica
-        
-        Args:
-            file_path: Ruta del archivo PDF
-            template_data: Dict con {"elementos_requeridos": {...}, "permitir_sin_ocr": bool}
-        
-        Returns:
-            Tuple de (is_valid, missing_elements, element_status)
+        Validar PDF con una plantilla específica.
+        Ejecuta detección visual mejorada + reglas CAC + controles digitales.
         """
-        # Usar plantilla si se proporciona, si no usar elementos por defecto
         elementos_requeridos = template_data.get('elementos_requeridos', DocumentValidator.REQUIRED_ELEMENTS) if template_data else DocumentValidator.REQUIRED_ELEMENTS
         permitir_sin_ocr = template_data.get('permitir_sin_ocr', True) if template_data else True
-        
-        # Obtener elementos críticos y mínimo requerido (nuevos parámetros)
         elementos_criticos = template_data.get('elementos_criticos', []) if template_data else []
         minimo_elementos = template_data.get('minimo_elementos', max(2, len(elementos_requeridos) // 2)) if template_data else max(2, len(elementos_requeridos) // 2)
-        
+
+        # Load per-standard rules from CAC JSON if available
+        standard_id = tipo_documento or ''
+        standard_rules = get_cac_standards().get(standard_id, {})
+        standard_keywords = standard_rules.get('keywords', {})
+        standard_visual = standard_rules.get('visual', {})
+        if standard_rules.get('elementos_criticos'):
+            elementos_criticos = standard_rules['elementos_criticos']
+        if standard_rules.get('minimo_elementos'):
+            minimo_elementos = standard_rules['minimo_elementos']
+
         try:
             if not PDF2IMAGE_AVAILABLE:
-                # Sin PDF2IMAGE no podemos hacer mucho - rechazar
                 return False, list(elementos_requeridos.keys()), {}
-            
-            missing_elements = []
-            element_status = {elem: False for elem in elementos_requeridos.keys() if not elem.startswith('__')}
-            
-            # Leer PDF y convertir a imágenes
+
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
-            
-            # Validar tamaño mínimo del archivo
-            if len(pdf_bytes) < 1000:  # Menos de 1KB es sospechoso
-                return False, ['Archivo PDF muy pequeño o corrupto'], element_status
-            
-            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
-            
-            if not images:
-                return False, ['No se pudo procesar el PDF'], element_status
-            
-            image = images[0]
-            
-            # Intentar extraer texto con OCR
+
+            if len(pdf_bytes) < 1000:
+                return False, ['Archivo PDF muy pequeño o corrupto'], {}
+
+            # Convert ALL pages for multi-page visual detection
+            all_images = convert_from_bytes(pdf_bytes)
+            if not all_images:
+                return False, ['No se pudo procesar el PDF'], {}
+
+            image = all_images[0]
+
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower() if text else ""
-            
-            # DETECCIÓN VISUAL: firmas, sellos, logo, fecha
+
+            # Determine if PDF is digital (has extractable text via PyMuPDF)
+            is_digital = False
+            digital_info = {}
+            if PYMUPDF_AVAILABLE:
+                digital_info = DocumentValidator._extract_digital_pdf_info(file_path)
+                is_digital = digital_info.get('has_text', False)
+
+            # ── VISUAL DETECTION (page 1) ──
             firmas_detectadas = DocumentValidator._detect_signatures(image)
             sellos_detectados = DocumentValidator._detect_stamps(image)
             logo_detectado = DocumentValidator._detect_logo(image)
             fecha_detectada = DocumentValidator._detect_date_in_text(text)
-            
-            element_status['firmas_detectadas'] = firmas_detectadas
-            element_status['sellos_detectados'] = sellos_detectados
-            element_status['logo_detectado'] = logo_detectado
-            element_status['fecha_detectada'] = fecha_detectada
-            
-            # VALIDACIÓN INTELIGENTE:
-            # Primero, validar estructura del documento
+            javacom_detectado = DocumentValidator._detect_javacom_header(text)
             has_content = DocumentValidator._validate_document_structure(image)
 
-            # Contar elementos encontrados usando fuzzy matching para tolerar OCR
-            elements_found = 0
-            elementos_requeridos_clean = {k: v for k, v in elementos_requeridos.items() if not k.startswith('__')}
+            # Multi-page logo validation: check logo on every page when required
+            faltantes_logo = 0
+            paginas_sin_logo = []
+            if standard_visual.get('requiere_logo', False):
+                for i, page_img in enumerate(all_images):
+                    if not DocumentValidator._detect_logo(page_img):
+                        faltantes_logo += 1
+                        paginas_sin_logo.append(i + 1)
+                if faltantes_logo > 0:
+                    logo_detectado = False
 
-            # fuzzy parameters
-            fuzzy_cutoff = 0.5
-            detected_keywords_global = []
+            # Detect signature zones via "(f)" markers across all pages
+            # and detect digital signatures (typed names) near those zones
+            firmas_zones = 0
+            firmas_digitales = 0
+            if PYMUPDF_AVAILABLE:
+                try:
+                    import fitz
+                    fulldoc = fitz.open(file_path)
+                    for p in range(fulldoc.page_count):
+                        page = fulldoc[p]
+                        page_text = page.get_text("text")
+                        page_lower = page_text.lower()
+                        f_count = len(re.findall(r'\(f\)', page_lower))
+                        firmas_zones += f_count
+                        if f_count > 0:
+                            lines = page_text.split('\n')
+                            for i, line in enumerate(lines):
+                                if '(f)' in line.lower():
+                                    for j in range(i + 1, min(i + 5, len(lines))):
+                                        candidate = lines[j].strip()
+                                        if not candidate:
+                                            continue
+                                        if re.match(r'^[_\-\s]+$', candidate):
+                                            continue
+                                        if any(label in candidate.lower()
+                                               for label in ['docente', 'responsable', 'comisión',
+                                                             'académica', 'autoridad', 'académico',
+                                                             'cargo', 'firma', 'teléfono', 'correo',
+                                                             'fecha', 'lunes', 'martes', 'miércoles',
+                                                             'jueves', 'viernes', 'sábado', 'domingo',
+                                                             'enero', 'febrero', 'marzo', 'abril',
+                                                             'mayo', 'junio', 'julio', 'agosto',
+                                                             'septiembre', 'octubre', 'noviembre',
+                                                             'diciembre', 'historial', 'generado',
+                                                             'pagina', 'página', 'elaborado',
+                                                             'cédula', 'dirección', 'periodo']):
+                                            continue
+                                        # Any text that looks like a name (not a label, date, or metadata)
+                                        if len(candidate) > 5 and candidate.isupper():
+                                            firmas_digitales += 1
+                                            break
+                                        if len(candidate) > 5 and re.match(r'^[A-ZÁÉÍÓÚÜÑ][a-záéíóúüñ]', candidate):
+                                            firmas_digitales += 1
+                                            break
+                                        if len(candidate) > 5 and candidate.count(' ') >= 1 and candidate[0].isupper():
+                                            firmas_digitales += 1
+                                            break
+                    fulldoc.close()
+                except Exception:
+                    pass
 
-            for element, keywords in elementos_requeridos_clean.items():
+            # Detect FirmaEC digital signature fields (PKCS#7 / certificate-based)
+            firmas_firmaec = DocumentValidator._detect_digital_signature_fields(file_path)
+            if firmas_firmaec > firmas_detectadas:
+                firmas_detectadas = firmas_firmaec
+
+            # Text-based detection near (f) zones (typed names)
+            if firmas_digitales > firmas_detectadas:
+                firmas_detectadas = firmas_digitales
+
+            element_status = {
+                'firmas_detectadas': firmas_detectadas,
+                'sellos_detectados': sellos_detectados,
+                'firmas_zones': firmas_zones,
+                'min_firmas': 0,
+                'min_sellos': 0,
+                'paginas_sin_logo': paginas_sin_logo,
+                'logo_detectado': logo_detectado,
+                'fecha_detectada': fecha_detectada,
+                'javacom_detectado': javacom_detectado,
+                'tipo_pdf': 'digital' if is_digital else 'escaneado',
+            }
+
+            # ── DIGITAL-SPECIFIC CHECKS (font, spacing, margins) ──
+            font_issues = []
+            margin_issues = []
+            if is_digital and not standard_visual.get('ignorar_apa'):
+                font_valid, font_issues = DocumentValidator._validate_font_spacing(digital_info)
+                margin_valid, margin_issues = DocumentValidator._validate_margins_apa(digital_info.get('margins', {}))
+                element_status['fuente_size_12'] = font_valid
+                element_status['espaciado_1_5'] = 'espaciado' not in str(font_issues) if font_issues else True
+                element_status['margenes_apa'] = margin_valid
+            else:
+                element_status['fuente_size_12'] = None
+                element_status['espaciado_1_5'] = None
+                element_status['margenes_apa'] = None
+
+            # ── BUILD ALL ELEMENTS TO CHECK ──
+            all_elements = dict(elementos_requeridos)
+            # Remove internal keys
+            all_elements = {k: v for k, v in all_elements.items() if not k.startswith('__')}
+            # Add standard-specific keywords
+            for key, kws in standard_keywords.items():
+                if key not in all_elements:
+                    all_elements[key] = kws
+
+            missing_elements = []
+            for element, keywords in all_elements.items():
+                if element in element_status:
+                    continue
                 found = False
                 for kw in keywords:
                     if kw in text_lower:
                         found = True
-                        detected_keywords_global.append(kw)
                         break
-                    # fuzzy match against tokenized words
                     words = re.findall(r"\w+", text_lower)
-                    close = difflib.get_close_matches(kw, words, n=1, cutoff=fuzzy_cutoff)
+                    close = difflib.get_close_matches(kw, words, n=1, cutoff=0.5)
                     if close:
                         found = True
-                        detected_keywords_global.append(kw)
                         break
-                if found:
-                    element_status[element] = True
-                    elements_found += 1
-                else:
+                element_status[element] = found
+                if not found:
                     missing_elements.append(element)
 
-            # determine primary keywords for tipo_documento
-            primary_keywords_map = {
-                'memorando': ['memorando', 'asunto'],
-                'horario_docente': ['horario', 'docente'],
-                'calendario_actividades': ['calendario', 'actividades'],
-            }
-            primary_keywords = primary_keywords_map.get(tipo_documento or '', [])
-            primary_found = False
-            for pk in primary_keywords:
-                if pk in text_lower or difflib.get_close_matches(pk, re.findall(r"\w+", text_lower), n=1, cutoff=fuzzy_cutoff):
-                    primary_found = True
-                    break
-            
-            # === LÓGICA DE DECISIÓN MÁS ESTRICTA ===
-            
-            # Verificar si faltan elementos CRÍTICOS
-            missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status[elem]]
+            # ── APPLY VISUAL RULES FROM STANDARD ──
+            if standard_visual.get('requiere_logo', False) and not logo_detectado:
+                if 'logo' not in missing_elements:
+                    missing_elements.append('logo')
+                element_status['logo'] = False
 
-            # Si falta algún elemento crítico → SIEMPRE RECHAZA (excepto codigo para ciertos tipos)
+            if standard_visual.get('requiere_fecha', False) and not fecha_detectada:
+                if 'fecha' not in missing_elements:
+                    missing_elements.append('fecha')
+                element_status['fecha'] = False
+
+            # Signature requirement: use the standard's min_firmas.
+            # (f) zones are only used for detection, not to set the requirement.
+            firmas_required = standard_visual.get('min_firmas', 0)
+            if firmas_required > 0 and firmas_detectadas < firmas_required:
+                m = 'firmas_insuficientes'
+                if m not in missing_elements:
+                    missing_elements.append(m)
+                element_status['firma'] = False
+            else:
+                element_status['firma'] = True
+
+            min_sellos_required = standard_visual.get('min_sellos', 0)
+            if min_sellos_required > 0 and sellos_detectados < min_sellos_required:
+                m = 'sellos_insuficientes'
+                if m not in missing_elements:
+                    missing_elements.append(m)
+                element_status['sello'] = False
+
+            # Visual detection overrides keyword-based checks for logo
+            if logo_detectado:
+                element_status['logo'] = True
+                missing_elements = [m for m in missing_elements if m != 'logo']
+
+            # Remove keyword-based 'firma' from missing when we already handled it via visual rules
+            if 'firma' in missing_elements and element_status.get('firma', False):
+                missing_elements = [m for m in missing_elements if m != 'firma']
+
+            element_status['min_firmas'] = firmas_required
+            element_status['min_sellos'] = min_sellos_required
+
+            # ── ADD DIGITAL ISSUES ──
+            for fi in font_issues:
+                if fi not in missing_elements:
+                    missing_elements.append(fi)
+            for mi in margin_issues:
+                if mi not in missing_elements:
+                    missing_elements.append(mi)
+
+            # ── BUILT-IN TYPE EXCEPTIONS ──
+            if standard_id in ('memorando', 'horario_docente', 'calendario_actividades') and 'codigo' in missing_elements:
+                missing_elements = [m for m in missing_elements if m != 'codigo']
+                element_status['codigo'] = True
+
+            # ── HARD VISUAL REQUIREMENTS ──
+            for hard_fail in ('firmas_insuficientes', 'sellos_insuficientes'):
+                if hard_fail in missing_elements:
+                    return False, missing_elements, element_status
+
+            # ── DECISION LOGIC ──
+            missing_critical = [elem for elem in elementos_criticos if elem not in element_status or not element_status.get(elem)]
             if missing_critical:
-                if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_critical:
+                if standard_id in ('memorando', 'horario_docente') and 'codigo' in missing_critical:
                     missing_critical = [m for m in missing_critical if m != 'codigo']
                 if missing_critical:
                     return False, missing_elements, element_status
-            
-            # Si extrae MUCHO texto (>200 chars) → VALIDACIÓN ESTRICTA
+
+            elements_found = sum(1 for k, v in element_status.items() if v is True and k in all_elements)
+
             if len(text_lower) > 200:
-                # Requiere el mínimo especificado o 70% del total
-                threshold = max(minimo_elementos, int(len(elementos_requeridos_clean) * 0.7))
+                threshold = max(minimo_elementos, int(len(all_elements) * 0.7))
                 if elements_found >= threshold:
                     return True, [], element_status
-                else:
-                    # If codigo missing but type allows skipping, remove it from missing_elements
-                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
-                        missing_elements = [m for m in missing_elements if m != 'codigo']
-                        element_status['codigo'] = True
-                    return False, missing_elements, element_status
-            
-            # Si extrae POCO texto (50-200 chars) → MODERADO
+                return False, missing_elements, element_status
+
             if len(text_lower) > 50:
-                # Requiere el mínimo especificado
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
-                else:
-                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
-                        missing_elements = [m for m in missing_elements if m != 'codigo']
-                        element_status['codigo'] = True
-                    return False, missing_elements, element_status
-            
-            # Si extrae MUY POCO texto (<50 chars) → FLEXIBLE
+                return False, missing_elements, element_status
+
             if has_content:
-                # Pero requiere al menos elementos críticos + mínimo
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
-                else:
-                    if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
-                        missing_elements = [m for m in missing_elements if m != 'codigo']
-                        element_status['codigo'] = True
-                    return False, missing_elements, element_status
-            
-            # Si no tiene contenido visual ni texto → RECHAZAR
+                return False, missing_elements, element_status
+
             return False, ['No se detectó contenido en el documento'], element_status
-            
+
         except Exception as e:
             print(f"Error en validación con plantilla: {e}")
             return False, [f'Error al validar: {str(e)}'], {}
-    
+
     @staticmethod
     def validate_pdf(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
         """
-        Validate a PDF document for ULEAM requirements
-        Handles both:
-        - Digital PDFs (with searchable text)
-        - Scanned PDFs (images converted to PDF)
-        
-        Returns:
-            Tuple of (is_valid, missing_elements, element_status)
+        Validate a PDF document for ULEAM requirements.
+        Handles both digital PDFs and scanned PDFs.
         """
         try:
             if not PDF2IMAGE_AVAILABLE:
-                # Fallback: check file size and existence
                 return DocumentValidator._validate_pdf_fallback(file_path, tipo_documento)
-            
+
             missing_elements = []
-            element_status = {
-                'fecha': False,
-                'codigo': False,
-                'logo': False,
-                'firma': False,
-                'contenido': False,
-                'sello': False
-            }
-            
-            # Read PDF and convert to images
+            element_status = {k: False for k in GENERIC_KEYWORDS}
+
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
-            
-            # Try to extract images from first page (for scanned PDFs)
+
             images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
-            
             if not images:
                 return False, ['No se pudo procesar el PDF'], element_status
-            
-            # Get text from image using OCR
+
             image = images[0]
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
 
-            # Visual detection: firmas, sellos, logo, fecha
             element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
             element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
             element_status['logo_detectado'] = DocumentValidator._detect_logo(image)
             element_status['fecha_detectada'] = DocumentValidator._detect_date_in_text(text)
-            
-            # Validate each required element using fuzzy matching
+            element_status['javacom_detectado'] = DocumentValidator._detect_javacom_header(text)
+
+            # Check if digital
+            digital_info = {}
+            if PYMUPDF_AVAILABLE:
+                digital_info = DocumentValidator._extract_digital_pdf_info(file_path)
+                is_digital = digital_info.get('has_text', False)
+                element_status['tipo_pdf'] = 'digital' if is_digital else 'escaneado'
+                if is_digital:
+                    font_valid, font_issues = DocumentValidator._validate_font_spacing(digital_info)
+                    margin_valid, margin_issues = DocumentValidator._validate_margins_apa(digital_info.get('margins', {}))
+                    element_status['fuente_size_12'] = font_valid
+                    element_status['espaciado_1_5'] = 'espaciado' not in str(font_issues) if font_issues else True
+                    element_status['margenes_apa'] = margin_valid
+                    for fi in font_issues:
+                        missing_elements.append(fi)
+                    for mi in (margin_issues or []):
+                        missing_elements.append(mi)
+
             fuzzy_cutoff = 0.5
             for element, keywords in DocumentValidator.REQUIRED_ELEMENTS.items():
                 found = False
@@ -260,108 +396,69 @@ class DocumentValidator:
                     if close:
                         found = True
                         break
-                if found:
-                    element_status[element] = True
-                else:
+                element_status[element] = found
+                if not found:
                     missing_elements.append(element)
-            
-            # Additional structural validations for scanned PDFs
+
             if not text:
-                # If no text extracted, validate structure for scanned documents
                 DocumentValidator._validate_structure(image, element_status)
                 missing_elements = [k for k, v in element_status.items() if not v]
                 return len(missing_elements) == 0, missing_elements, element_status
             else:
-                # Text was extracted (digital PDF or good quality scan)
-                # Do structural validation anyway
                 DocumentValidator._validate_structure(image, element_status)
-            
-            # Check for document code pattern
+
             if not re.search(DocumentValidator.CODE_PATTERN, text):
-                # Skip codigo requirement for some document types
                 if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
                     if 'codigo' not in missing_elements:
                         missing_elements.append('codigo')
                     element_status['codigo'] = False
-            
+
             is_valid = len(missing_elements) == 0
-            
             return is_valid, missing_elements, element_status
-            
+
         except Exception as e:
             print(f"PDF validation error: {e}")
             return DocumentValidator._validate_pdf_fallback(file_path)
-    
+
     @staticmethod
     def _validate_pdf_fallback(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
-        """Fallback validation for PDF when libraries are not available"""
-        element_status = {
-            'fecha': False,
-            'codigo': False,
-            'logo': False,
-            'firma': False,
-            'contenido': True,  # Assume content exists if file is present
-            'sello': False
-        }
-        
+        element_status = {k: False for k in GENERIC_KEYWORDS}
+        element_status['contenido'] = True
         try:
             file_size = os.path.getsize(file_path)
-            # If file size is too small, likely corrupt or empty
-            if file_size < 5000:  # Less than 5KB
+            if file_size < 5000:
                 element_status['contenido'] = False
-            
             missing_elements = [k for k, v in element_status.items() if not v]
-            # If codigo is missing but type allows skipping, remove it
             if tipo_documento and tipo_documento in ('memorando', 'horario_docente') and 'codigo' in missing_elements:
                 missing_elements = [m for m in missing_elements if m != 'codigo']
                 element_status['codigo'] = True
             is_valid = len(missing_elements) == 0
-            
             return is_valid, missing_elements, element_status
-        except Exception as e:
+        except Exception:
             return False, ['Error al validar PDF'], element_status
-    
+
     @staticmethod
     def validate_image(file_path: str, tipo_documento: Optional[str] = None) -> Tuple[bool, List[str], Dict[str, bool]]:
-        """
-        Validate an image document for ULEAM requirements
-        """
         try:
             if not os.path.exists(file_path):
                 return False, ['Archivo no encontrado'], {}
-            
             missing_elements = []
-            element_status = {
-                'fecha': False,
-                'codigo': False,
-                'logo': False,
-                'firma': False,
-                'contenido': False,
-                'sello': False
-            }
-            
-            # Load image
+            element_status = {k: False for k in GENERIC_KEYWORDS}
             image = Image.open(file_path)
-            
-            # Extract text using OCR
             text = DocumentValidator._extract_text_from_image(image)
             text_lower = text.lower()
 
-            # Visual detection: firmas, sellos, logo, fecha
             element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
             element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
             element_status['logo_detectado'] = DocumentValidator._detect_logo(image)
             element_status['fecha_detectada'] = DocumentValidator._detect_date_in_text(text)
-            
-            # Skip codigo requirement for some document types later if needed (handled after fuzzy checks)
-            
-            # If no text extracted, validate structure at least
+            element_status['javacom_detectado'] = DocumentValidator._detect_javacom_header(text)
+
             if not text:
                 DocumentValidator._validate_structure(image, element_status)
                 missing_elements = [k for k, v in element_status.items() if not v]
                 return len(missing_elements) == 0, missing_elements, element_status
-            
-            # Validate each required element using fuzzy matching
+
             fuzzy_cutoff = 0.5
             for element, keywords in DocumentValidator.REQUIRED_ELEMENTS.items():
                 found = False
@@ -373,95 +470,195 @@ class DocumentValidator:
                     if close:
                         found = True
                         break
-                if found:
-                    element_status[element] = True
-                else:
+                element_status[element] = found
+                if not found:
                     missing_elements.append(element)
-            
-            # Validate image structure
+
             DocumentValidator._validate_structure(image, element_status)
-            
-            # Check for document code
+
             if not re.search(DocumentValidator.CODE_PATTERN, text):
-                # Skip codigo for specified types
                 if not (tipo_documento and tipo_documento in ('memorando', 'horario_docente')):
                     if 'codigo' not in missing_elements:
                         missing_elements.append('codigo')
                     element_status['codigo'] = False
-            
+
             is_valid = len(missing_elements) == 0
-            
             return is_valid, missing_elements, element_status
-            
+
         except Exception as e:
             return False, [f'Error al procesar imagen: {str(e)}'], {}
-    
+
     @staticmethod
     def _detect_signatures(image: Image.Image) -> int:
         """
-        Detect and count handwritten/digital signatures by analyzing
-        the lower third of the document for dense dark ink clusters.
+        Detect signatures using CLAHE + connected component analysis.
+        Looks for elongated dark ink clusters (aspect 3:1–10:1) in lower third.
+        Works for black or blue ink (dark in grayscale).
         """
         try:
+            import cv2
+            import numpy as np
+
             width, height = image.size
-            y_start = int(height * 0.6)
-            signature_area = image.crop((0, y_start, width, height))
-            grayscale = signature_area.convert('L')
+            y_start = int(height * 0.65)
+            roi = image.crop((0, y_start, width, height))
+            rgb = np.array(roi.convert('RGB'))
 
-            dark_threshold = 150
-            sw, sh = grayscale.size
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
 
-            band_height = max(1, sh // 20)
-            signatures = 0
-            in_signature = False
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            enhanced = clahe.apply(gray)
 
-            pixels = list(grayscale.getdata())
+            _, thresh = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
-            for band_idx in range(0, sh, band_height):
-                y1 = band_idx
-                y2 = min(band_idx + band_height, sh)
-                band_pixels = []
-                for y in range(y1, y2):
-                    start = y * sw
-                    end = start + sw
-                    band_pixels.extend(pixels[start:end])
-                dark = sum(1 for p in band_pixels if p < dark_threshold)
-                dark_ratio = dark / len(band_pixels) if band_pixels else 0
+            kernel = np.ones((2, 2), np.uint8)
+            cleaned = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
 
-                if dark_ratio > 0.05:
-                    if not in_signature:
-                        signatures += 1
-                        in_signature = True
-                else:
-                    in_signature = False
+            num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(cleaned, connectivity=8)
 
-            return min(signatures, 5)
+            signature_count = 0
+            roi_h, roi_w = roi.size[1], roi.size[0]
+            for i in range(1, num_labels):
+                x, y, w, h, area = stats[i]
+                if area < 100:
+                    continue
+                if area > roi_w * roi_h * 0.3:
+                    continue
+                aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
+                if 2.5 < aspect < 15.0:
+                    signature_count += 1
+
+            return min(signature_count, 5)
+        except Exception:
+            return 0
+
+    @staticmethod
+    def _detect_digital_signature_fields(file_path: str) -> int:
+        """Detect FirmaEC digital signature fields via text markers."""
+        if not PYMUPDF_AVAILABLE:
+            return 0
+        try:
+            import fitz
+            doc = fitz.open(file_path)
+            full_text = ""
+            for p in range(doc.page_count):
+                full_text += doc[p].get_text("text")
+            doc.close()
+            text_lower = full_text.lower()
+            if 'firmado electr' in text_lower or 'firmado electronicamente' in text_lower:
+                return 1
+            if 'validar' in text_lower and 'firmaec' in text_lower:
+                return 1
+            return 0
         except Exception:
             return 0
 
     @staticmethod
     def _detect_stamps(image: Image.Image) -> int:
         """
-        Detect and count stamps/seals by looking for reddish or colored regions.
+        Detect stamps/seals using HoughCircles + color analysis.
+        Supports black, blue, and red stamps.
         """
         try:
-            width, height = image.size
-            rgb = image.convert('RGB')
-            pixels = list(rgb.getdata())
+            import cv2
+            import numpy as np
 
-            stamp_pixels = 0
-            for r, g, b in pixels:
-                is_red = r > 150 and g < 120 and b < 120
-                is_blue = b > 150 and r < 120 and g < 120
-                if is_red or is_blue:
-                    stamp_pixels += 1
+            rgb = np.array(image.convert('RGB'))
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+            height, width = gray.shape
 
-            total = len(pixels)
-            stamp_ratio = stamp_pixels / total if total > 0 else 0
+            blue_mask = cv2.inRange(hsv, (100, 50, 50), (130, 255, 255))
+            red_mask1 = cv2.inRange(hsv, (0, 50, 50), (10, 255, 255))
+            red_mask2 = cv2.inRange(hsv, (170, 50, 50), (180, 255, 255))
+            red_mask = cv2.bitwise_or(red_mask1, red_mask2)
+            color_mask = cv2.bitwise_or(blue_mask, red_mask)
 
-            if stamp_ratio > 0.05:
+            # --- Approach 1: Detect colored stamps via HoughCircles + color verification ---
+            # Only circles with actual colored ink inside count as stamps
+            gray_blur = cv2.medianBlur(gray, 7)
+            circles = cv2.HoughCircles(
+                gray_blur,
+                cv2.HOUGH_GRADIENT,
+                dp=1.5,
+                minDist=200,
+                param1=40,
+                param2=70,
+                minRadius=50,
+                maxRadius=300
+            )
+
+            colored_stamps = 0
+            if circles is not None:
+                circles = np.round(circles[0, :]).astype(int)
+                for cx, cy, r in circles:
+                    # Stamps typically appear in the bottom 60% of the page
+                    if cy < height * 0.4:
+                        continue
+                    circle_mask = np.zeros((height, width), dtype=np.uint8)
+                    cv2.circle(circle_mask, (cx, cy), r, 255, -1)
+                    circle_area = np.pi * r * r
+                    color_inside = cv2.countNonZero(cv2.bitwise_and(color_mask, color_mask, mask=circle_mask))
+                    if circle_area > 0 and color_inside / circle_area > 0.02:
+                        colored_stamps += 1
+                        if colored_stamps >= 3:
+                            break
+
+            if colored_stamps > 0:
+                return min(colored_stamps, 3)
+
+            # --- Approach 2: Color blob detection for non-circular colored stamps ---
+            color_pixels = cv2.countNonZero(color_mask)
+            color_ratio = color_pixels / (height * width) if height * width > 0 else 0
+            if color_ratio > 0.005:
+                kernel = np.ones((3, 3), np.uint8)
+                color_mask_clean = cv2.morphologyEx(color_mask, cv2.MORPH_CLOSE, kernel)
+                num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(color_mask_clean, connectivity=8)
+
+                stamp_like = 0
+                for i in range(1, num_labels):
+                    x, y, w, h, area = stats[i]
+                    if area < 500 or area > 50000:
+                        continue
+                    perimeter = 2 * (w + h)
+                    circularity = (4 * np.pi * area) / (perimeter * perimeter) if perimeter > 0 else 0
+                    aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
+                    if circularity > 0.3 or (area > 2000 and aspect < 2.0):
+                        stamp_like += 1
+                        if stamp_like >= 3:
+                            break
+
+                if stamp_like > 0:
+                    return min(stamp_like, 3)
+
+            # --- Approach 3: Black stamp detection in bottom 30% via large circular blobs ---
+            bottom_roi = gray[int(height * 0.7):, :]
+            _, thresh_bottom = cv2.threshold(bottom_roi, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            kernel = np.ones((3, 3), np.uint8)
+            cleaned = cv2.morphologyEx(thresh_bottom, cv2.MORPH_CLOSE, kernel)
+            num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(cleaned, connectivity=8)
+
+            black_stamps = 0
+            for i in range(1, num_labels):
+                x, y, w, h, area = stats[i]
+                if area < 2000 or area > 50000:
+                    continue
+                perimeter = 2 * (w + h)
+                circularity = (4 * np.pi * area) / (perimeter * perimeter) if perimeter > 0 else 0
+                aspect = max(w, h) / min(w, h) if min(w, h) > 0 else 0
+                if circularity > 0.15 and aspect < 3.0:
+                    black_stamps += 1
+                    if black_stamps >= 3:
+                        break
+
+            if black_stamps > 0:
+                return min(black_stamps, 3)
+
+            # --- Approach 4: Fallback by color density (strong signals only) ---
+            if color_ratio > 0.05:
                 return 2
-            elif stamp_ratio > 0.02:
+            if color_ratio > 0.02:
                 return 1
             return 0
         except Exception:
@@ -471,30 +668,59 @@ class DocumentValidator:
     def _detect_logo(image: Image.Image) -> bool:
         """
         Detect ULEAM logo in the top portion of the document.
-        Looks for greenish pixels (ULEAM institutional green #006838).
+        Uses multi-scale template matching against the reference logo.
+        Falls back to green pixel heuristic if template matching fails.
         """
         try:
+            import cv2
+            import numpy as np
+
+            logo_path = os.path.join(os.path.dirname(__file__), '../static/logos/LOGO-ULEAM-HORIZONTAL.png')
+            logo_path = os.path.normpath(logo_path)
+
+            if os.path.exists(logo_path):
+                ref = cv2.imread(logo_path, cv2.IMREAD_GRAYSCALE)
+                if ref is not None:
+                    width, height = image.size
+                    search_h = int(height * 0.40)
+                    search_area = image.crop((0, 0, width, search_h))
+                    search_cv = cv2.cvtColor(np.array(search_area), cv2.COLOR_RGB2GRAY)
+
+                    ref_h, ref_w = ref.shape
+                    for scale in np.linspace(0.08, 0.30, 8):
+                        scaled_w = int(ref_w * scale)
+                        scaled_h = int(ref_h * scale)
+                        if scaled_w < 50 or scaled_h < 20:
+                            continue
+                        if scaled_h > search_cv.shape[0] or scaled_w > search_cv.shape[1]:
+                            continue
+                        ref_scaled = cv2.resize(ref, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA)
+                        result = cv2.matchTemplate(search_cv, ref_scaled, cv2.TM_CCOEFF_NORMED)
+                        _, max_val, _, _ = cv2.minMaxLoc(result)
+                        if max_val > 0.45:
+                            return True
+        except Exception:
+            pass
+
+        try:
+            import cv2
+            import numpy as np
+
             width, height = image.size
             logo_area = image.crop((0, 0, width, int(height * 0.25)))
             rgb = logo_area.convert('RGB')
-            pixels = list(rgb.getdata())
-
-            green_pixels = 0
-            for r, g, b in pixels:
-                is_green = g > 100 and r < g and b < g
-                if is_green:
-                    green_pixels += 1
-
-            green_ratio = green_pixels / len(pixels) if pixels else 0
-            return green_ratio > 0.02
+            img_array = np.array(rgb)
+            r_ch, g_ch, b_ch = img_array[:,:,0], img_array[:,:,1], img_array[:,:,2]
+            mask = (g_ch > 80) & (g_ch > r_ch * 1.2) & (g_ch > b_ch * 1.1) & (r_ch < 150) & (b_ch < 150)
+            purple_mask = (r_ch > 80) & (b_ch > 80) & (g_ch < r_ch * 0.8) & (g_ch < b_ch * 0.8)
+            green_ratio = np.sum(mask) / img_array.size
+            purple_ratio = np.sum(purple_mask) / img_array.size
+            return bool(green_ratio > 0.04 or purple_ratio > 0.04)
         except Exception:
             return False
 
     @staticmethod
     def _detect_date_in_text(text: str) -> bool:
-        """
-        Check if text contains date patterns (dd de mes de aaaa, dd/mm/aaaa, etc.)
-        """
         if not text:
             return False
         text_lower = text.lower()
@@ -513,101 +739,67 @@ class DocumentValidator:
         return False
 
     @staticmethod
+    def _detect_javacom_header(text: str) -> bool:
+        """Detect 'javacom' text in document header (encabezado institucional)."""
+        if not text:
+            return False
+        return 'javacom' in text.lower()
+
+    @staticmethod
     def _extract_text_from_image(image: Image.Image) -> str:
-        """Extract text from image using OCR"""
         if not PYTESSERACT_AVAILABLE:
-            # Fallback: return empty string if pytesseract not available
             return ""
-        
         try:
-            # Enhance image for better OCR
             image = image.convert('RGB')
-            
-            # Use pytesseract to extract text
             text = pytesseract.image_to_string(image, lang='spa')
             return text
         except Exception as e:
             print(f"OCR error: {e}")
             return ""
-    
+
     @staticmethod
     def _validate_structure(image: Image.Image, element_status: Dict[str, bool]) -> None:
-        """Validate document structure using image analysis"""
         try:
             width, height = image.size
-            
-            # Check if image has reasonable dimensions (not too small)
             if width < 400 or height < 400:
                 element_status['contenido'] = False
                 return
-            
-            # Check image brightness/contrast (basic content validation)
             grayscale = image.convert('L')
             stats = ImageStat.Stat(grayscale)
             brightness = stats.mean[0]
-
-            # If brightness is very high (close to 255) or very low, likely blank or corrupted
             if brightness > 240 or brightness < 20:
                 element_status['contenido'] = False
             elif brightness > 200:
-                # Possibly low content
                 element_status['contenido'] = False
             else:
                 element_status['contenido'] = True
-                
-        except Exception as e:
-            # If any error, skip structure validation
+        except Exception:
             pass
-    
+
     @staticmethod
     def _validate_document_structure(image: Image.Image) -> bool:
-        """
-        Validar si la imagen tiene contenido visual
-        Retorna True si parece ser un documento real con contenido
-        """
         try:
             width, height = image.size
-            
-            # Documento muy pequeño = sospechoso
             if width < 300 or height < 300:
                 return False
-            
-            # Convertir a escala de grises y calcular estadísticas
             grayscale = image.convert('L')
             stats = ImageStat.Stat(grayscale)
             brightness = stats.mean[0]
             contrast = stats.stddev[0]
-            
-            # Si es muy brillante (casi blanco) → documento vacío/blanco
             if brightness > 240:
                 return False
-            
-            # Si es muy oscuro → documento corrupto/negro
             if brightness < 15:
                 return False
-            
-            # Si tiene muy poco contraste (todo gris) → sin contenido
             if contrast < 10:
                 return False
-            
-            # Si tiene buen brillo (100-200) y buen contraste (>20) → parece documento real
             if 60 < brightness < 230 and contrast > 15:
                 return True
-            
-            # Fallback: si está dentro de rango razonable → asumir que tiene contenido
             return True
-            
-        except ImportError:
-            # Si falla el análisis de estadísticas, asumir que tiene contenido si las dimensiones son válidas
+        except Exception:
             return True
-        except Exception as e:
-            print(f"Error validando estructura: {e}")
-            # Por seguridad, asumir que tiene contenido
-            return True
-    
+
     @staticmethod
     def get_validation_message(missing_elements: List[str]) -> str:
-        """Generate user-friendly validation message"""
         element_names = {
             'fecha': 'Fecha del documento',
             'codigo': 'Código del documento (ej: PAA-01-F-002)',
@@ -617,69 +809,183 @@ class DocumentValidator:
             'sello': 'Sello oficial de la Universidad',
             'firmas_insuficientes': 'Número insuficiente de firmas',
             'sellos_insuficientes': 'Número insuficiente de sellos',
+            'javacom': 'Encabezado institucional (javacom)',
         }
-
         if not missing_elements:
             return "Documento válido"
-
         missing_names = [element_names.get(elem, elem) for elem in missing_elements]
-
         if len(missing_names) == 1:
             return f"Falta: {missing_names[0]}"
         else:
             items = ", ".join(missing_names[:-1])
             return f"Faltan: {items} y {missing_names[-1]}"
-    
+
     @staticmethod
     def detect_document_type(file_path: str) -> str:
         """
-        Detectar automáticamente si un PDF es digital o escaneado
-        
-        Returns:
-            "digital" si tiene texto extraíble
-            "escaneado" si es principalmente imagen
-            "desconocido" si no se puede determinar
+        Detect whether a PDF is digital or scanned.
+        Returns "digital", "escaneado", or "desconocido".
         """
+        if PYMUPDF_AVAILABLE:
+            info = DocumentValidator._extract_digital_pdf_info(file_path)
+            if info.get('has_text'):
+                return "digital"
+            if info.get('error') and 'No se encontró texto' in info.get('error', ''):
+                return "escaneado"
+
         if not PDF2IMAGE_AVAILABLE:
             return "desconocido"
-        
         try:
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
-            
             images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
             if not images:
                 return "desconocido"
-            
             image = images[0]
-            
-            # Intentar extraer texto
             text = DocumentValidator._extract_text_from_image(image)
             text = text.strip() if text else ""
-            
-            # Si se extrae suficiente texto → digital
-            # Umbral: al menos 50 caracteres de texto válido
             if len(text) > 50:
-                # Verificar que no sea principalmente ruido OCR
                 word_count = len(text.split())
                 if word_count > 10:
                     return "digital"
-            
-            # Si no hay texto suficiente → escaneado
             return "escaneado"
-            
-        except Exception as e:
-            print(f"Error detectando tipo de documento: {e}")
+        except Exception:
             return "desconocido"
 
     @staticmethod
-    def validate_ppp_scanned_document(file_path: str, expected_data: Dict[str, str]) -> Tuple[bool, str, Dict[str, str]]:
+    def _extract_digital_pdf_info(file_path: str) -> Dict:
         """
-        Valida un PDF escaneado de PPP contra los datos esperados del documento generado.
+        Extract typography and layout info from digital PDFs using PyMuPDF.
+        Returns font name, size, line spacing, margins, page dimensions.
+        Returns {"has_text": False} for scanned PDFs.
+        """
+        if not PYMUPDF_AVAILABLE:
+            return {"has_text": False, "error": "PyMuPDF no disponible"}
 
-        Returns:
-            (is_valid, reason, details)
+        try:
+            doc = fitz.open(file_path)
+            if not doc:
+                return {"has_text": False, "error": "No se pudo abrir el PDF"}
+
+            page = doc[0]
+            rect = page.rect
+            page_width = rect.width
+            page_height = rect.height
+
+            blocks = page.get_text("dict")["blocks"]
+
+            fonts_info = []
+            text_sizes = []
+
+            for block in blocks:
+                if "lines" not in block:
+                    continue
+                for line in block["lines"]:
+                    for span in line["spans"]:
+                        fonts_info.append({
+                            "font": span["font"],
+                            "size": span["size"],
+                            "bbox": span["bbox"],
+                            "text": span["text"][:60],
+                        })
+                        text_sizes.append(span["size"])
+
+            if not text_sizes:
+                doc.close()
+                return {"has_text": False, "error": "No se encontró texto extraíble (PDF escaneado)"}
+
+            first_block = None
+            for block in blocks:
+                if "lines" in block and block["lines"]:
+                    first_block = block
+                    break
+
+            margins = {}
+            if first_block:
+                bbox = first_block["bbox"]
+                margins = {
+                    "top": bbox[1],
+                    "bottom": page_height - bbox[3],
+                    "left": bbox[0],
+                    "right": page_width - bbox[2],
+                }
+
+            line_spacings = []
+            for block in blocks:
+                if "lines" not in block:
+                    continue
+                lines = block["lines"]
+                for i in range(1, len(lines)):
+                    spacing = lines[i]["bbox"][1] - lines[i-1]["bbox"][3]
+                    if 0 < spacing < 50:
+                        line_spacings.append(spacing)
+
+            avg_line_spacing = sum(line_spacings) / len(line_spacings) if line_spacings else 0
+            avg_font_size = sum(text_sizes) / len(text_sizes) if text_sizes else 0
+            unique_fonts = list(set(f["font"] for f in fonts_info))
+
+            doc.close()
+
+            return {
+                "fonts": unique_fonts,
+                "avg_font_size": round(avg_font_size, 1),
+                "line_spacing": round(avg_line_spacing, 1),
+                "margins": margins,
+                "page_size": {"width": round(page_width, 1), "height": round(page_height, 1)},
+                "has_text": True,
+            }
+        except Exception as e:
+            return {"has_text": False, "error": str(e)}
+
+    @staticmethod
+    def _validate_margins_apa(margins: Dict) -> Tuple[bool, List[str]]:
         """
+        Validate APA 7th edition margins (1 inch = 72 pt on all sides).
+        Returns (is_valid, list_of_issues).
+        """
+        if not margins:
+            return False, ["No se pudieron calcular los márgenes"]
+
+        apa = 72
+        tolerance = 18
+
+        issues = []
+        for side in ('top', 'bottom', 'left', 'right'):
+            value = margins.get(side, 0)
+            if abs(value - apa) > tolerance:
+                expected = f"{apa}pt (1 pulgada)"
+                issues.append(f"Margen {side}: {value:.0f}pt (esperado {expected})")
+
+        if issues:
+            return False, issues
+        return True, []
+
+    @staticmethod
+    def _validate_font_spacing(info: Dict) -> Tuple[bool, List[str]]:
+        """
+        Validate font size (12pt) and line spacing (1.5).
+        Returns (is_valid, list_of_issues).
+        """
+        issues = []
+
+        if not info.get('has_text'):
+            return False, ["PDF escaneado — no se puede validar fuente"]
+
+        avg_size = info.get('avg_font_size', 0)
+        if avg_size > 0 and abs(avg_size - 12) > 2.5:
+            issues.append(f"Tamaño de fuente promedio: {avg_size}pt (esperado: 12pt)")
+
+        line_spacing = info.get('line_spacing', 0)
+        expected = 12 * 0.5
+        if line_spacing > 0 and abs(line_spacing - expected) > 4:
+            issues.append(f"Espaciado entre líneas: {line_spacing:.1f}pt (esperado ~{expected:.1f}pt para interlineado 1.5)")
+
+        if issues:
+            return False, issues
+        return True, []
+
+    @staticmethod
+    def validate_ppp_scanned_document(file_path: str, expected_data: Dict[str, str]) -> Tuple[bool, str, Dict[str, str]]:
         details: Dict[str, str] = {}
 
         if not PDF2IMAGE_AVAILABLE:
@@ -700,7 +1006,6 @@ class DocumentValidator:
             ocr_text = DocumentValidator._extract_text_from_image(image)
             normalized_text = DocumentValidator._normalize_text(ocr_text)
 
-            # Heurística de calidad / resolución mínima
             if PYTESSERACT_AVAILABLE:
                 try:
                     data = pytesseract.image_to_data(image, lang='spa', output_type=pytesseract.Output.DICT)
@@ -719,7 +1024,6 @@ class DocumentValidator:
                 except Exception:
                     pass
 
-            # Validar campos obligatorios contra el texto OCR
             mismatches = []
             fields_to_check = {
                 'codigo_documento': expected_data.get('codigo_documento', ''),
@@ -740,29 +1044,22 @@ class DocumentValidator:
                 expected_normalized = DocumentValidator._normalize_text(expected_text)
                 if not expected_normalized:
                     continue
-
                 if field in {'celular'}:
                     expected_digits = re.sub(r'\D', '', expected_text)
                     detected_digits = re.sub(r'\D', '', ocr_text)
                     if expected_digits and expected_digits not in detected_digits:
                         mismatches.append(field)
                     continue
-
                 if field in {'email_institucional', 'correo_personal'}:
                     compact_expected = expected_normalized.replace(' ', '')
                     compact_text = normalized_text.replace(' ', '')
                     email_match = compact_expected in compact_text
-
                     if not email_match:
-                        # OCR suele perder el punto o separar el correo en bloques;
-                        # validar por partes reduce falsos rechazos sin relajar la firma.
                         email_parts = [part for part in re.split(r'[@._\-\s]+', expected_normalized) if part]
                         email_match = all(part in normalized_text for part in email_parts)
-
                     if not email_match:
                         mismatches.append(field)
                     continue
-
                 if expected_normalized not in normalized_text:
                     mismatches.append(field)
 
@@ -770,8 +1067,6 @@ class DocumentValidator:
                 details['mismatches'] = ','.join(mismatches)
                 return False, f"Manipulación detectada en: {', '.join(mismatches)}.", details
 
-            # Validar firma: analizar solo la franja donde va la rúbrica manuscrita
-            # y excluir el bloque de nombre/contacto para que no cuente como firma.
             grayscale = image.convert('L')
             width, height = grayscale.size
             y1 = int(height * 0.47)
@@ -783,7 +1078,6 @@ class DocumentValidator:
             if signature_zone.size[0] == 0 or signature_zone.size[1] == 0:
                 return False, 'No se pudo analizar la zona de firma.', details
 
-            # Ignorar el borde inferior donde normalmente aparece la línea de guiones.
             analyze_height = max(1, int(signature_zone.size[1] * 0.82))
             analyzed_zone = signature_zone.crop((0, 0, signature_zone.size[0], analyze_height))
 
@@ -813,16 +1107,10 @@ class DocumentValidator:
 
     @staticmethod
     def _normalize_text(value: str) -> str:
-        """Normaliza texto para comparaciones OCR."""
         normalized = (value or '').lower()
         replacements = {
-            'á': 'a',
-            'é': 'e',
-            'í': 'i',
-            'ó': 'o',
-            'ú': 'u',
-            'ñ': 'n',
-            'ü': 'u',
+            'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u',
+            'ñ': 'n', 'ü': 'u',
         }
         for source, target in replacements.items():
             normalized = normalized.replace(source, target)

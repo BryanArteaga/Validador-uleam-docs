@@ -1,0 +1,995 @@
+{
+  "curriculo_perfil_egreso": {
+    "nombre": "Perfil de Egreso",
+    "eje": "Currículo",
+    "keywords": {
+      "perfil_egreso": [
+        "perfil de egreso",
+        "perfil profesional",
+        "perfil del egresado",
+        "perfil del graduado"
+      ],
+      "competencias": [
+        "competencia",
+        "competencia genérica",
+        "competencia específica",
+        "capacidad"
+      ],
+      "resultados_aprendizaje": [
+        "resultado de aprendizaje",
+        "resultado del aprendizaje",
+        "ra",
+        "logro"
+      ],
+      "formacion": [
+        "formación",
+        "formación profesional",
+        "carrera",
+        "programa"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": true
+    },
+    "minimo_elementos": 4,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido",
+      "perfil_egreso"
+    ]
+  },
+  "curriculo_proyecto_curricular": {
+    "nombre": "Proyecto Curricular",
+    "eje": "Currículo",
+    "keywords": {
+      "proyecto_curricular": [
+        "proyecto curricular",
+        "diseño curricular",
+        "plan de estudio",
+        "rediseño"
+      ],
+      "asignaturas": [
+        "asignatura",
+        "materia",
+        "curso",
+        "módulo"
+      ],
+      "malla": [
+        "malla curricular",
+        "malla",
+        "plan de asignatura"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 4,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido",
+      "proyecto_curricular"
+    ]
+  },
+  "curriculo_malla_curricular": {
+    "nombre": "Malla Curricular",
+    "eje": "Currículo",
+    "keywords": {
+      "malla_curricular": [
+        "malla curricular",
+        "malla",
+        "plan de estudio",
+        "estructura curricular"
+      ],
+      "asignaturas": [
+        "asignatura",
+        "materia",
+        "curso",
+        "crédito"
+      ],
+      "prerrequisitos": [
+        "prerrequisito",
+        "pre requisito",
+        "correquisito",
+        "secuencia"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": true
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido"
+    ]
+  },
+  "curriculo_syllabus": {
+    "nombre": "Syllabus",
+    "eje": "Currículo",
+    "keywords": {
+      "metodologia": [
+        "metodología",
+        "estrategia metodológica",
+        "enseñanza",
+        "aprendizaje",
+        "didáctica"
+      ],
+      "evaluacion": [
+        "evaluación",
+        "criterio de evaluación",
+        "instrumento de evaluación",
+        "calificación"
+      ],
+      "bibliografia": [
+        "bibliografía",
+        "referencia bibliográfica",
+        "fuente",
+        "texto guía"
+      ],
+      "contenido_tematico": [
+        "contenido",
+        "temático",
+        "unidad",
+        "tema",
+        "programación"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1000,
+      "min_sellos": 0,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": true
+    },
+    "minimo_elementos": 5,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido"
+    ]
+  },
+  "curriculo_metodologia_recursos": {
+    "nombre": "Metodología y Recursos de Aprendizaje",
+    "eje": "Currículo",
+    "keywords": {
+      "metodologia": [
+        "metodología",
+        "estrategia",
+        "enseñanza",
+        "aprendizaje",
+        "método"
+      ],
+      "recursos": [
+        "recurso",
+        "material didáctico",
+        "recurso educativo",
+        "medio"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido",
+      "metodologia"
+    ]
+  },
+  "curriculo_practicas_formativas": {
+    "nombre": "Escenarios de Prácticas Formativas",
+    "eje": "Currículo",
+    "keywords": {
+      "practicas": [
+        "práctica",
+        "práctica formativa",
+        "práctica preprofesional",
+        "escenario"
+      ],
+      "formacion": [
+        "formación",
+        "formativo",
+        "aprendizaje práctico",
+        "campo"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "curriculo_tac": {
+    "nombre": "Tecnologías para el Aprendizaje (TAC)",
+    "eje": "Currículo",
+    "keywords": {
+      "tac": [
+        "tac",
+        "tecnología",
+        "tecnología para el aprendizaje",
+        "digital"
+      ],
+      "herramientas": [
+        "herramienta",
+        "herramienta digital",
+        "plataforma",
+        "recurso digital"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_afinidad": {
+    "nombre": "Afinidad del Personal Académico",
+    "eje": "Docencia",
+    "keywords": {
+      "afinidad": [
+        "afinidad",
+        "perfil",
+        "formación académica",
+        "título"
+      ],
+      "personal_academico": [
+        "personal académico",
+        "docente",
+        "profesor",
+        "catedrático"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": true
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido"
+    ]
+  },
+  "docencia_titular_permanente": {
+    "nombre": "Personal Académico Titular Permanente",
+    "eje": "Docencia",
+    "keywords": {
+      "titular": [
+        "titular",
+        "permanente",
+        "personal académico",
+        "docente titular"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_evaluacion_desempeno": {
+    "nombre": "Evaluación Integral del Desempeño",
+    "eje": "Docencia",
+    "keywords": {
+      "evaluacion": [
+        "evaluación",
+        "evaluación del desempeño",
+        "desempeño docente",
+        "integral"
+      ],
+      "indicadores": [
+        "indicador",
+        "criterio",
+        "dimensión",
+        "rubrica"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_tutorias": {
+    "nombre": "Sistema de Tutorías Académicas",
+    "eje": "Docencia",
+    "keywords": {
+      "tutorias": [
+        "tutoría",
+        "tutoría académica",
+        "orientación",
+        "seguimiento"
+      ],
+      "horario_atencion": [
+        "horario de atención",
+        "horario de tutoría",
+        "atención al estudiante"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": true
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido",
+      "tutorias"
+    ]
+  },
+  "docencia_habilidades_blandas": {
+    "nombre": "Habilidades Blandas",
+    "eje": "Docencia",
+    "keywords": {
+      "habilidades_blandas": [
+        "habilidad blanda",
+        "habilidad transversal",
+        "competencia blanda",
+        "competencia socioemocional"
+      ],
+      "formacion_integral": [
+        "formación integral",
+        "desarrollo personal",
+        "liderazgo",
+        "trabajo en equipo"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_seguimiento_aprendizaje": {
+    "nombre": "Seguimiento Resultados de Aprendizaje",
+    "eje": "Docencia",
+    "keywords": {
+      "seguimiento": [
+        "seguimiento",
+        "resultado de aprendizaje",
+        "monitoreo",
+        "indicador de logro"
+      ],
+      "evaluacion": [
+        "evaluación",
+        "medición",
+        "rendimiento",
+        "desempeño académico"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido",
+      "seguimiento"
+    ]
+  },
+  "docencia_tasa_desercion": {
+    "nombre": "Tasa de Deserción",
+    "eje": "Docencia",
+    "keywords": {
+      "desercion": [
+        "deserción",
+        "abandono",
+        "tasa de deserción",
+        "retención"
+      ],
+      "analisis": [
+        "análisis",
+        "estadística",
+        "indicador",
+        "causa"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_tasa_titulacion": {
+    "nombre": "Tasa de Titulación de Grado",
+    "eje": "Docencia",
+    "keywords": {
+      "titulacion": [
+        "titulación",
+        "tasa de titulación",
+        "graduación",
+        "eficiencia terminal"
+      ],
+      "grado": [
+        "grado",
+        "titulado",
+        "egresado"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_seguimiento_graduados": {
+    "nombre": "Seguimiento a Graduados",
+    "eje": "Docencia",
+    "keywords": {
+      "seguimiento_graduados": [
+        "seguimiento a graduados",
+        "seguimiento de egresados",
+        "estudio de seguimiento"
+      ],
+      "graduados": [
+        "graduado",
+        "egresado",
+        "exalumno",
+        "empleabilidad"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "docencia_exito_graduados": {
+    "nombre": "Éxito de los Graduados",
+    "eje": "Docencia",
+    "keywords": {
+      "exito_graduados": [
+        "éxito de graduados",
+        "éxito profesional",
+        "inserción laboral",
+        "campo ocupacional"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "investigacion_gestion": {
+    "nombre": "Gestión de la Investigación e Innovación",
+    "eje": "Investigación e Innovación",
+    "keywords": {
+      "gestion_investigacion": [
+        "gestión de investigación",
+        "investigación",
+        "innovación",
+        "científico"
+      ],
+      "lineas": [
+        "línea de investigación",
+        "proyecto de investigación",
+        "programa de investigación"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "investigacion_produccion": {
+    "nombre": "Producción Académica",
+    "eje": "Investigación e Innovación",
+    "keywords": {
+      "produccion": [
+        "producción académica",
+        "publicación",
+        "artículo",
+        "producción científica"
+      ],
+      "academica": [
+        "académico",
+        "investigación",
+        "divulgación",
+        "científica"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido",
+      "produccion"
+    ]
+  },
+  "investigacion_interdisciplinariedad": {
+    "nombre": "Interdisciplinariedad",
+    "eje": "Investigación e Innovación",
+    "keywords": {
+      "interdisciplinariedad": [
+        "interdisciplinariedad",
+        "multidisciplinario",
+        "transdisciplinario",
+        "colaboración"
+      ],
+      "investigacion": [
+        "investigación",
+        "proyecto",
+        "equipo"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "vinculacion_planificacion": {
+    "nombre": "Planificación y Gestión",
+    "eje": "Vinculación con la Sociedad",
+    "keywords": {
+      "planificacion": [
+        "planificación",
+        "gestión",
+        "plan de vinculación",
+        "programa"
+      ],
+      "vinculacion": [
+        "vinculación",
+        "vinculación con la sociedad",
+        "responsabilidad social"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "vinculacion_transferencia": {
+    "nombre": "Transferencia de Tecnología y Conocimiento",
+    "eje": "Vinculación con la Sociedad",
+    "keywords": {
+      "transferencia": [
+        "transferencia",
+        "transferencia de tecnología",
+        "transferencia de conocimiento"
+      ],
+      "innovacion": [
+        "innovación",
+        "tecnología",
+        "conocimiento",
+        "investigación aplicada"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "vinculacion_practicas": {
+    "nombre": "Prácticas Preprofesionales",
+    "eje": "Vinculación con la Sociedad",
+    "keywords": {
+      "practicas_preprofesionales": [
+        "práctica preprofesional",
+        "práctica profesional",
+        "pasantía",
+        "vinculación"
+      ],
+      "estudiante": [
+        "estudiante",
+        "tutor",
+        "supervisor",
+        "informe de práctica"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido",
+      "practicas_preprofesionales"
+    ]
+  },
+  "funciones_planificacion": {
+    "nombre": "Planificación Académica y Administrativa",
+    "eje": "Funciones",
+    "keywords": {
+      "planificacion_academica": [
+        "planificación académica",
+        "planificación administrativa",
+        "plan operativo",
+        "poa"
+      ],
+      "gestion": [
+        "gestión",
+        "administración",
+        "recursos",
+        "programa"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido"
+    ]
+  },
+  "funciones_calidad": {
+    "nombre": "Aseguramiento de la Calidad",
+    "eje": "Funciones",
+    "keywords": {
+      "calidad": [
+        "calidad",
+        "aseguramiento de la calidad",
+        "gestión de calidad",
+        "mejora continua"
+      ],
+      "evaluacion": [
+        "evaluación",
+        "autoevaluación",
+        "acreditación",
+        "indicador de calidad"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "codigo",
+      "contenido",
+      "calidad"
+    ]
+  },
+  "funciones_etica": {
+    "nombre": "Ética, Transparencia e Integridad",
+    "eje": "Funciones",
+    "keywords": {
+      "etica": [
+        "ética",
+        "transparencia",
+        "integridad",
+        "código de ética"
+      ],
+      "valores": [
+        "valor",
+        "principio",
+        "conducta",
+        "responsabilidad"
+      ]
+    },
+    "visual": {
+      "min_firmas": 2,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "funciones_internacionalizacion": {
+    "nombre": "Internacionalización y Movilidad",
+    "eje": "Funciones",
+    "keywords": {
+      "internacionalizacion": [
+        "internacionalización",
+        "movilidad",
+        "cooperación internacional",
+        "convenio"
+      ],
+      "movilidad": [
+        "movilidad estudiantil",
+        "movilidad docente",
+        "intercambio"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "funciones_infraestructura": {
+    "nombre": "Gestión de Infraestructura Física y Tecnológica",
+    "eje": "Funciones",
+    "keywords": {
+      "infraestructura": [
+        "infraestructura",
+        "infraestructura física",
+        "infraestructura tecnológica",
+        "gestión"
+      ],
+      "equipamiento": [
+        "equipamiento",
+        "recurso",
+        "instalación",
+        "laboratorio"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "funciones_ambientes_aprendizaje": {
+    "nombre": "Ambientes de Aprendizaje",
+    "eje": "Funciones",
+    "keywords": {
+      "ambientes_aprendizaje": [
+        "ambiente de aprendizaje",
+        "entorno educativo",
+        "espacio de aprendizaje"
+      ],
+      "recursos": [
+        "recurso",
+        "aula",
+        "laboratorio",
+        "biblioteca"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "funciones_herramientas_pedagogicas": {
+    "nombre": "Herramientas Pedagógicas",
+    "eje": "Funciones",
+    "keywords": {
+      "herramientas_pedagogicas": [
+        "herramienta pedagógica",
+        "herramienta didáctica",
+        "recurso pedagógico"
+      ],
+      "ensenanza": [
+        "enseñanza",
+        "aprendizaje",
+        "material educativo",
+        "guía"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  },
+  "funciones_acervo_bibliografico": {
+    "nombre": "Gestión del Acervo y Recursos Bibliográficos",
+    "eje": "Funciones",
+    "keywords": {
+      "acervo_bibliografico": [
+        "acervo bibliográfico",
+        "recurso bibliográfico",
+        "biblioteca",
+        "colección"
+      ],
+      "gestion": [
+        "gestión",
+        "adquisición",
+        "catalogo",
+        "bibliográfico"
+      ]
+    },
+    "visual": {
+      "min_firmas": 1,
+      "min_sellos": 1,
+      "requiere_logo": true,
+      "requiere_fecha": true,
+      "requiere_codigo": true,
+      "ignorar_apa": false
+    },
+    "minimo_elementos": 3,
+    "elementos_criticos": [
+      "fecha",
+      "contenido"
+    ]
+  }
+}

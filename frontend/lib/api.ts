@@ -17,6 +17,105 @@ import {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
 
+// ── Token helpers ──────────────────────────────────────────────
+
+interface StoredSession {
+  accessToken: string
+  refreshToken: string
+  [key: string]: unknown
+}
+
+function getSession(): StoredSession | null {
+  if (typeof window === "undefined") return null
+  const raw = window.localStorage.getItem("uleam-session")
+  if (!raw) return null
+  try {
+    const s = JSON.parse(raw) as StoredSession
+    if (!s.accessToken) s.accessToken = (s as any).access || ""
+    if (!s.refreshToken) s.refreshToken = ""
+    return s
+  } catch {
+    return null
+  }
+}
+
+function isTokenExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]))
+    return payload.exp * 1000 < Date.now()
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Obtiene un access token válido, renovándolo automáticamente si expiró.
+ * Retorna el token o lanza un error si no se puede renovar.
+ */
+export async function getValidAccessToken(): Promise<string> {
+  const session = getSession()
+  if (!session || !session.accessToken || !session.refreshToken) {
+    throw new Error("No hay sesión activa")
+  }
+
+  if (!isTokenExpired(session.accessToken)) {
+    return session.accessToken
+  }
+
+  // Token expirado → renovar
+  const resp = await fetch(`${API_BASE_URL}/auth/refresh/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh: session.refreshToken }),
+  })
+
+  if (!resp.ok) {
+    window.localStorage.removeItem("uleam-session")
+    if (typeof window !== "undefined") {
+      window.location.href = "/"
+    }
+    throw new Error("Sesión expirada. Redirigiendo al inicio...")
+  }
+
+  const data = await resp.json()
+  session.accessToken = data.access
+  window.localStorage.setItem("uleam-session", JSON.stringify(session))
+  return data.access
+}
+
+/**
+ * Wrapper fetch que añade auth y renueva token automáticamente en 401.
+ */
+export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const token = await getValidAccessToken()
+  const resp = await fetch(url, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  // Si dio 401, el token pudo expirar entre la verificación y la llamada
+  if (resp.status === 401) {
+    try {
+      const newToken = await getValidAccessToken()  // fuerza refresh
+      const retryResp = await fetch(url, {
+        ...options,
+        headers: {
+          ...options.headers,
+          Authorization: `Bearer ${newToken}`,
+        },
+      })
+      return retryResp
+    } catch {
+      return resp
+    }
+  }
+
+  return resp
+}
+
 // Log API configuration for debugging
 if (typeof window !== 'undefined') {
   console.log('[API Config] API_BASE_URL:', API_BASE_URL)
@@ -225,13 +324,18 @@ export async function clearDocumentHistory(accessToken?: string): Promise<boolea
     const url = `${API_BASE_URL}/documents/clear_history/`
     console.log('[API] Clearing history from:', url)
     
-    const response = await fetch(url, {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
-    })
+    const response = accessToken
+      ? await fetch(url, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : await authFetch(url, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+        })
 
     if (!response.ok) {
       const errorData = await response.text()
@@ -297,13 +401,14 @@ export async function loginUser(
 
 export async function changePassword(
   payload: AuthChangePasswordPayload,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<{ message: string }> {
+  const token = accessToken || await getValidAccessToken()
   const response = await fetch(`${API_BASE_URL}/auth/change-password/`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(payload),
   })
@@ -347,15 +452,16 @@ export async function resendTemporaryPassword(
 
 export async function downloadTemplateWithData(
   templateName: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<void> {
   try {
-    const response = await fetch(`${API_BASE_URL}/templates/${templateName}/`, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-      },
-    })
+    const response = await (accessToken
+      ? fetch(`${API_BASE_URL}/templates/${templateName}/`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+      : authFetch(`${API_BASE_URL}/templates/${templateName}/`, { method: 'GET' })
+    )
 
     if (!response.ok) {
       throw new Error(`No se pudo descargar el template: ${response.statusText}`)
@@ -380,16 +486,19 @@ export async function downloadTemplateWithData(
 /**
  * Get repository list for the authenticated user
  */
-export async function getRepositoryList(accessToken: string) {
+export async function getRepositoryList(accessToken?: string) {
   const url = `${API_BASE_URL.replace('/api','')}/api/repository/list/`;
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-    })
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        })
+      : authFetch(url, { headers: { 'Content-Type': 'application/json' } })
+    )
 
     if (!response.ok) {
       const text = await response.text()
@@ -408,17 +517,24 @@ export async function getRepositoryList(accessToken: string) {
 /**
  * Save validated document metadata into institutional repository (simulado)
  */
-export async function saveRepository(payload: any, accessToken: string) {
+export async function saveRepository(payload: any, accessToken?: string) {
   const url = `${API_BASE_URL.replace('/api','')}/api/repository/save/`;
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify(payload),
-    })
+    const response = await (accessToken
+      ? fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(payload),
+        })
+      : authFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+    )
 
     if (!response.ok) {
       const text = await response.text()
@@ -453,16 +569,23 @@ export async function fetchStandards() {
  */
 export async function validateDocument(
   payload: DocumentValidationRequestPayload,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<DocumentValidationResponsePayload> {
-  const response = await fetch(`${API_BASE_URL}/validate-document/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(payload),
-  })
+  const response = await (accessToken
+    ? fetch(`${API_BASE_URL}/validate-document/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      })
+    : authFetch(`${API_BASE_URL}/validate-document/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+  )
 
   const data = await response.json().catch(() => ({}))
 

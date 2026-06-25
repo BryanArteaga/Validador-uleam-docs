@@ -1,6 +1,10 @@
 """
 Fixture para cargar plantillas iniciales de validación
+Carga desde cac_standards.json para obtener keywords por estándar CAC.
 """
+
+import json
+import os
 
 GENERIC_ELEMENTOS = {
     "fecha": ["fecha", "date", "fecha de", "del", "al", "agosto", "septiembre", "enero", "febrero", "marzo", "junio", "julio", "octubre", "noviembre", "diciembre"],
@@ -8,8 +12,30 @@ GENERIC_ELEMENTOS = {
     "logo": ["uleam", "logo", "universidad", "escuela", "universidad técnica", "técnica del estado"],
     "firma": ["firma", "signature", "signed", "firmado", "rúbrica", "licenciado", "abogado", "rector", "vicerrector"],
     "contenido": ["contenido", "content", "actividades", "académico", "asignatura", "docente", "estudiante", "carrera"],
-    "sello": ["sello", "seal", "stamp", "timbre", "oficial", "autenticidad"]
+    "sello": ["sello", "seal", "stamp", "timbre", "oficial", "autenticidad"],
 }
+
+
+def _load_cac_standards():
+    """Load CAC standards from JSON file."""
+    path = os.path.join(os.path.dirname(__file__), 'cac_standards.json')
+    if os.path.exists(path):
+        try:
+            with open(path, 'r') as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def _build_elementos_requeridos(standard_id: str, standard_data: dict) -> dict:
+    """Build elementos_requeridos dict merging generic + standard-specific keywords."""
+    elementos = dict(GENERIC_ELEMENTOS)
+    std_keywords = standard_data.get('keywords', {}) if standard_data else {}
+    for key, kws in std_keywords.items():
+        elementos[key] = kws
+    return elementos
+
 
 CATALOGO_FIXTURE = [
     ("Currículo", [
@@ -56,22 +82,33 @@ CATALOGO_FIXTURE = [
 ]
 
 TEMPLATES = []
+
+# Load CAC standards for per-standard keywords
+cac_standards = _load_cac_standards()
+
 for eje_nombre, estandares in CATALOGO_FIXTURE:
     for estandar_id, estandar_nombre in estandares:
-        nombre_template = estandar_id
+        standard_data = cac_standards.get(estandar_id, {})
+        visual = standard_data.get('visual', {})
+        std_keywords = standard_data.get('keywords', {})
+        elementos_criticos = standard_data.get('elementos_criticos', ["fecha", "codigo", "contenido"])
+        minimo_elementos = standard_data.get('minimo_elementos', 4)
+
+        elementos = _build_elementos_requeridos(estandar_id, standard_data)
+
         TEMPLATES.append({
-            "nombre": nombre_template,
+            "nombre": estandar_id,
             "descripcion": f"Validación de {estandar_nombre} - Eje {eje_nombre}",
             "tipo_documento": "ambos",
             "permitir_sin_ocr": True,
             "activa": True,
-            "min_firmas": 1,
-            "min_sellos": 1,
-            "requiere_logo": True,
-            "requiere_fecha": True,
-            "elementos_requeridos": dict(GENERIC_ELEMENTOS),
-            "elementos_criticos": ["fecha", "codigo", "contenido"],
-            "minimo_elementos": 4
+            "min_firmas": visual.get('min_firmas', 1),
+            "min_sellos": visual.get('min_sellos', 1),
+            "requiere_logo": visual.get('requiere_logo', True),
+            "requiere_fecha": visual.get('requiere_fecha', True),
+            "elementos_requeridos": elementos,
+            "elementos_criticos": elementos_criticos,
+            "minimo_elementos": minimo_elementos,
         })
 
 

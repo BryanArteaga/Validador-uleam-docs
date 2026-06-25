@@ -398,7 +398,7 @@ export default function HomePage() {
                   <Input
                     id="login_correo"
                     autoComplete="off"
-                    placeholder="Ingresa tú correo"
+                    placeholder="Ingresa tu correo"
                     {...loginForm.register("correo_institucional")}
                   />
                   {loginForm.formState.errors.correo_institucional && (

@@ -191,7 +191,7 @@ export default function TeacherDashboardPage() {
     }
 
     if (stored.role === "calidad" || stored.userRole === "calidad") {
-      router.replace("/dashboard")
+      router.replace("/teacher-dashboard")
       return
     }
 
@@ -488,6 +488,7 @@ export default function TeacherDashboardPage() {
             logo_detectado: !!(uploaded as any).elementoStatus?.logo_detectado,
             fecha_detectada: !!(uploaded as any).elementoStatus?.fecha_detectada,
             errores_validacion: result.errores || [],
+            archivo_url: (uploaded as any).fileUrl || '',
           })
           break
         } catch (e: any) {
@@ -692,24 +693,24 @@ export default function TeacherDashboardPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       {/* Header */}
-      <header className="border-b border-blue-900 bg-slate-950 shadow-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between pl-6 pr-4 py-1.5 sm:pl-8">
+      <header className="border-b border-blue-900 bg-blue-950 shadow-sm">
+        <div className="flex min-h-20 items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
           <button
             onClick={() => setCurrentTab("dashboard")}
-            className="flex items-center gap-2 text-left text-white hover:text-sky-100"
+            className="flex min-w-0 items-center gap-4 text-left text-white hover:text-sky-100"
           >
-            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg bg-transparent p-0.5 sm:h-12 sm:w-12">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1 sm:h-20 sm:w-20 sm:p-1.5">
               <Image
                 src="/uleam-eloy.png"
                 alt="ULEAM"
-                width={48}
-                height={48}
-                className="h-full w-full object-contain"
+                width={128}
+                height={128}
+                className="h-full w-auto object-contain"
                 priority
               />
             </div>
-            <span className="hidden max-w-[16rem] text-xs font-semibold leading-tight sm:inline sm:text-sm">
-              Verificación y Cumplimiento de Estándares de Calidad en Documentos ULEAM
+            <span className="text-base font-bold leading-tight sm:text-xl">
+              Verificación y Cumplimiento de Estándares ULEAM
             </span>
           </button>
 
@@ -800,7 +801,7 @@ export default function TeacherDashboardPage() {
             Historial ({validationHistory.length})
           </button>
           <button
-            onClick={() => setCurrentTab("repositorio")}
+            onClick={() => router.push("/dashboard")} // 🔥 Cambia el setCurrentTab por router.push
             className={`px-4 py-2 font-medium text-sm ${
               currentTab === "repositorio"
                 ? "border-b-2 border-slate-900 text-slate-900"
@@ -1348,7 +1349,7 @@ export default function TeacherDashboardPage() {
                           <Button
                             onClick={() => {
                               setValidationResult(null)
-                              setCurrentTab("repositorio")
+                              router.push("/dashboard") // 🔥 Reemplaza el setCurrentTab por esta redirección
                             }}
                             className="bg-emerald-600 hover:bg-emerald-700 gap-2"
                           >

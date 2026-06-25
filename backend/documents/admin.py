@@ -3,7 +3,16 @@ Django admin para documentos y perfiles
 """
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import Document, UserProfile, DocumentRepository
+from .models import Document, UserProfile, DocumentRepository, FormatTemplate
+
+
+@admin.register(FormatTemplate)
+class FormatTemplateAdmin(admin.ModelAdmin):
+    """Admin para plantillas de formato"""
+
+    list_display = ('nombre', 'tipo_documento', 'activa')
+    list_filter = ('tipo_documento', 'activa')
+    search_fields = ('nombre', 'descripcion')
 
 
 @admin.register(Document)

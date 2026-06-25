@@ -4,7 +4,6 @@ URL configuration for documents app
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from documents.auth_views import LoginView
 from .views import (
     DocumentViewSet,
     ValidateDocumentView,

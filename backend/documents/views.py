@@ -128,6 +128,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 except FormatTemplate.DoesNotExist:
                     try:
                         template = FormatTemplate.objects.first()
+                        document.plantilla_template = template
                     except FormatTemplate.DoesNotExist:
                         template = None
             else:
@@ -264,11 +265,12 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 if document.estado == 'aprobado':
                     existing = DocumentRepository.objects.filter(usuario=document.usuario, nombre_documento=document.archivo.name).first()
                     if not existing:
+                        import shutil
                         from pathlib import Path
-                        from .models import TIPO_DOCUMENTO_CHOICES
+                        from django.conf import settings
 
-                        allowed = set(dict(TIPO_DOCUMENTO_CHOICES).keys())
-                        tipo_doc = document.tipo_documento if document.tipo_documento in allowed else 'curriculo_perfil_egreso'
+                        # 🔥 SOLUCIÓN: Priorizamos 'plantilla_nombre' porque 'tipo_documento' viene con el valor por defecto del modelo
+                        tipo_doc = document.plantilla_nombre or document.tipo_documento or 'curriculo_syllabus'
 
                         elem = document.elemento_status or {}
                         firmas = int(elem.get('firmas_detectadas', elem.get('firmas', 0) or 0)) if isinstance(elem, dict) else 0
@@ -276,9 +278,30 @@ class DocumentViewSet(viewsets.ModelViewSet):
                         logo = bool(elem.get('logo_detectado', elem.get('logo', False))) if isinstance(elem, dict) else False
                         fecha = bool(elem.get('fecha_detectada', elem.get('fecha', False))) if isinstance(elem, dict) else False
 
+                        # --- LÓGICA DE ONEDRIVE REAL INYECTADA AQUÍ ---
+                        partes = tipo_doc.split('_', 1)
+                        eje_carpeta = partes[0]
+                        estandar_carpeta = partes[1] if len(partes) > 1 else 'general'
+
+                        # Ruta base: backend/media/repositorio/eje/estandar/
+                        carpeta_destino = os.path.join(settings.MEDIA_ROOT, 'repositorio', eje_carpeta, estandar_carpeta)
+
+                        if not os.path.exists(carpeta_destino):
+                            os.makedirs(carpeta_destino, exist_ok=True)
+
+                        nombre_limpio_archivo = Path(document.archivo.path).name
+                        ruta_final_pc = os.path.join(carpeta_destino, nombre_limpio_archivo)
+
+                        # Copiamos el archivo validado a su carpeta definitiva
+                        if os.path.exists(document.archivo.path):
+                            shutil.copy(document.archivo.path, ruta_final_pc)
+
+                        url_relativa_repositorio = os.path.join('repositorio', eje_carpeta, estandar_carpeta, nombre_limpio_archivo).replace('\\', '/')
+                        # ----------------------------------------------
+
                         DocumentRepository.objects.create(
                             usuario=document.usuario,
-                            nombre_documento=Path(document.archivo.name).name,
+                            nombre_documento=nombre_limpio_archivo,
                             tipo_documento=tipo_doc,
                             estado_validacion='aprobado',
                             errores_validacion=[],
@@ -287,7 +310,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                             sellos_detectados=sellos,
                             logo_detectado=logo,
                             fecha_detectada=fecha,
-                            archivo_url=document.archivo.name,
+                            archivo_url=url_relativa_repositorio,
                         )
             except Exception:
                 logger.exception('Error guardando en DocumentRepository tras validacion')
@@ -360,6 +383,7 @@ class RepositorySaveDocumentView(APIView):
                 logo_detectado=data.get('logo_detectado', False),
                 fecha_detectada=data.get('fecha_detectada', False),
                 errores_validacion=data.get('errores_validacion', []),
+                archivo_url=data.get('archivo_url', ''),
                 fecha_validacion=timezone.now() if data.get('estado_validacion') and data.get('estado_validacion') != 'pendiente' else None,
             )
 
@@ -376,7 +400,7 @@ class RepositoryListDocumentsView(APIView):
 
     def get(self, request):
         try:
-            queryset = DocumentRepository.objects.filter(usuario=request.user).order_by('-fecha_subida')
+            queryset = DocumentRepository.objects.filter(usuario=request.user, estado_validacion='aprobado').order_by('-fecha_subida')
             serializer = DocumentRepositoryListSerializer(queryset, many=True)
             return Response({'success': True, 'total': queryset.count(), 'documentos': serializer.data}, status=status.HTTP_200_OK)
         except Exception as exc:

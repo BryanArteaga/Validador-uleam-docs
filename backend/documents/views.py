@@ -384,6 +384,37 @@ class RepositoryListDocumentsView(APIView):
             return Response({'success': False, 'message': 'Error listando documentos', 'detail': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class RepositoryDeleteDocumentView(APIView):
+    """Eliminar un documento del repositorio institucional."""
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, document_id):
+        try:
+            # Try to parse as integer (database ID); if fails, it's a history-only ID
+            try:
+                doc_pk = int(document_id)
+            except (ValueError, TypeError):
+                # History-style ID (not in database) — nothing to delete from backend
+                return Response({'success': True, 'message': 'Documento eliminado correctamente'}, status=status.HTTP_200_OK)
+
+            repo_entry = DocumentRepository.objects.filter(id=doc_pk, usuario=request.user).first()
+            if not repo_entry:
+                return Response({'success': False, 'message': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+            # Delete the physical file if it exists
+            if repo_entry.archivo_url:
+                file_path = repo_entry.archivo_url
+                if default_storage.exists(file_path):
+                    default_storage.delete(file_path)
+
+            repo_entry.delete()
+            return Response({'success': True, 'message': 'Documento eliminado correctamente'}, status=status.HTTP_200_OK)
+        except Exception as exc:
+            logger.exception('Error eliminando documento del repositorio: %s', str(exc))
+            return Response({'success': False, 'message': 'Error al eliminar documento', 'detail': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class StandardsListView(APIView):
     """Retorna el catálogo de ejes y estándares del checklist CAC."""
 

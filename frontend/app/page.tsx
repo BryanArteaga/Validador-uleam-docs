@@ -376,22 +376,22 @@ export default function HomePage() {
         <Header />
 
         <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
-          <Card className="w-full max-w-md border-blue-900 bg-blue-950 text-white shadow-lg">
-            <CardHeader className="pb-2 text-center sm:pb-3">
-              <div className="mb-4 flex justify-center">
+          <Card className="w-full max-w-md gap-0 overflow-hidden border-slate-200 bg-white py-0 text-slate-900 shadow-lg">
+            <CardHeader className="bg-blue-950 px-6 pb-8 pt-8 text-center sm:pb-10 sm:pt-10">
+              <div className="flex justify-center">
                 <Image
                   src="/uleam-eloy.png"
                   alt="ULEAM"
                   width={112}
                   height={112}
-                  className="h-28 w-auto object-contain"
+                  className="h-24 w-auto object-contain sm:h-28"
                   priority
                 />
               </div>
-              <CardDescription className="text-sm text-white/90 sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
             </CardHeader>
 
-            <CardContent className="px-5 pb-5 sm:px-7 sm:pb-7">
+            <CardContent className="bg-white px-5 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-7">
+              <CardDescription className="mb-6 text-center text-sm font-semibold text-slate-700 sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="login_correo">Correo institucional</Label>

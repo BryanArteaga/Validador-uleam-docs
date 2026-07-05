@@ -191,7 +191,7 @@ export default function TeacherDashboardPage() {
     }
 
     if (stored.role === "calidad" || stored.userRole === "calidad") {
-      router.replace("/dashboard")
+      router.replace("/teacher-dashboard")
       return
     }
 

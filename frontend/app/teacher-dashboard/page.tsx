@@ -43,8 +43,9 @@ type SessionState = {
   isStaff?: boolean
   isSuperuser?: boolean
   userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher" | "calidad"
-  role?: "student" | "teacher" | "calidad"
+  userRole?: "student" | "teacher" | "calidad" | "admin"
+  role?: "student" | "teacher" | "calidad" | "admin"
+  displayRole?: string
 } | null
 
 type TeacherNotice = {
@@ -196,7 +197,7 @@ export default function TeacherDashboardPage() {
     }
 
     // Verificar que sea docente
-    if (stored.userType !== "DOCENTE" && !stored.isStaff && !stored.isSuperuser) {
+    if (stored.userType !== "DOCENTE" && stored.displayRole !== "Personal" && !stored.isStaff && !stored.isSuperuser) {
       router.replace("/")
       return
     }
@@ -834,7 +835,7 @@ export default function TeacherDashboardPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
                     <h4 className="text-sm font-semibold text-slate-900">Tipo de Usuario</h4>
-                    <Badge className="mt-2 bg-blue-100 text-blue-800">{session?.userType || "DESCONOCIDO"}</Badge>
+                    <Badge className="mt-2 bg-blue-100 text-blue-800">{session?.displayRole || session?.userType || "DESCONOCIDO"}</Badge>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
                     <h4 className="text-sm font-semibold text-slate-900">Correo Institucional</h4>

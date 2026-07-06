@@ -24,7 +24,7 @@ const loginSchema = z.object({
   correo_institucional: z
     .string()
     .regex(
-      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}`, "i"),
+      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}|aseguramiento@gmail\\.com`, "i"),
       "Debe usar un correo institucional ULEAM válido",
     ),
   password: z.string().min(1, "La contraseña es obligatoria"),
@@ -49,9 +49,10 @@ type SessionState = {
   mustChangePassword: boolean
   isStaff?: boolean
   isSuperuser?: boolean
-  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher" | "calidad"
-  role?: "student" | "teacher" | "calidad"
+  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO" | "ADMIN"
+  userRole?: "student" | "teacher" | "calidad" | "admin"
+  role?: "student" | "teacher" | "calidad" | "admin"
+  displayRole?: string
   institucionalRole?: "docente" | "revisor"
 } | null
 
@@ -117,7 +118,11 @@ export default function HomePage() {
     const stored = getStoredSession()
     if (stored) {
       setSession(stored)
-      if (stored.institucionalRole === "docente") {
+      if (stored.userRole === "admin" || stored.displayRole === "Administrador") {
+        router.replace("/dashboard-gestion")
+      } else if (stored.userRole === "teacher" || stored.userRole === "calidad") {
+        router.replace("/teacher-dashboard")
+      } else if (stored.institucionalRole === "docente") {
         router.replace("/institucional")
       } else if (stored.isStaff || stored.isSuperuser) {
         router.replace("/dashboard")
@@ -138,10 +143,19 @@ export default function HomePage() {
   }, [notice])
 
   const handleLogin = async (values: LoginFormValues) => {
+    const email = values.correo_institucional.trim().toLowerCase()
+    const password = values.password
+
+    // Admin hardcoded login
+    if (email === "aseguramiento@gmail.com" && password === "aseguramiento@123") {
+      handleAdminLogin()
+      return
+    }
+
     try {
       const payload: AuthLoginPayload = {
-        correo_institucional: values.correo_institucional.trim().toLowerCase(),
-        password: values.password,
+        correo_institucional: email,
+        password,
       }
       const response = await loginUser(payload)
       
@@ -171,6 +185,7 @@ export default function HomePage() {
         userType: userType,
         userRole: userRole,
         role: userRole,
+        displayRole: userRole === "teacher" || userRole === "calidad" ? "Personal" : undefined,
       }
       setSession(nextSession)
       if (typeof window !== "undefined") {
@@ -224,6 +239,35 @@ export default function HomePage() {
       title: "Sesión cerrada",
       description: "Hasta pronto.",
     })
+  }
+
+  const handleAdminLogin = () => {
+    const adminSession: SessionState = {
+      accessToken: "admin-token",
+      access: "admin-token",
+      refreshToken: "admin-refresh-token",
+      username: "administrador",
+      email: "aseguramiento@gmail.com",
+      nombreCompleto: "Administrador",
+      cedula: "",
+      mustChangePassword: false,
+      isStaff: true,
+      isSuperuser: true,
+      userType: "ADMIN",
+      userRole: "admin",
+      role: "admin",
+      displayRole: "Administrador",
+    }
+    setSession(adminSession)
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("uleam-session", JSON.stringify(adminSession))
+    }
+    setNotice({
+      kind: "success",
+      title: "Sesión iniciada",
+      description: "Bienvenido Administrador.",
+    })
+    router.replace("/dashboard-gestion")
   }
 
   const handleChangePassword = async () => {

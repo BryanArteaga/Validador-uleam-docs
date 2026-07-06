@@ -24,7 +24,7 @@ const loginSchema = z.object({
   correo_institucional: z
     .string()
     .regex(
-      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}|aseguramiento@gmail\\.com`, "i"),
+      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}|aseguramiento\\.calidad@uleam\\.edu\\.ec`, "i"),
       "Debe usar un correo institucional ULEAM válido",
     ),
   password: z.string().min(1, "La contraseña es obligatoria"),
@@ -147,7 +147,7 @@ export default function HomePage() {
     const password = values.password
 
     // Admin hardcoded login
-    if (email === "aseguramiento@gmail.com" && password === "aseguramiento@123") {
+    if (email === "aseguramiento.calidad@uleam.edu.ec" && password === "Cambiar12345!") {
       handleAdminLogin()
       return
     }
@@ -247,8 +247,8 @@ export default function HomePage() {
       access: "admin-token",
       refreshToken: "admin-refresh-token",
       username: "administrador",
-      email: "aseguramiento@gmail.com",
-      nombreCompleto: "Administrador",
+      email: "aseguramiento.calidad@uleam.edu.ec",
+      nombreCompleto: "Diego Nevárez",
       cedula: "",
       mustChangePassword: false,
       isStaff: true,

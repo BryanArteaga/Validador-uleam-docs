@@ -811,16 +811,18 @@ export default function TeacherDashboardPage() {
           >
             Repositorio Institucional ({repositoryDocs.filter((d) => (d.estado_validacion || d.estado || 'pendiente').toString().toLowerCase() === 'aprobado').length})
           </button>
-          <button
-            onClick={() => setCurrentTab("calidad")}
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "calidad"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Panel Visual
-          </button>
+          {session?.displayRole !== "Personal" && (
+            <button
+              onClick={() => setCurrentTab("calidad")}
+              className={`px-4 py-2 font-medium text-sm ${
+                currentTab === "calidad"
+                  ? "border-b-2 border-slate-900 text-slate-900"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Panel Visual
+            </button>
+          )}
         </div>
 
         {/* DASHBOARD TAB */}
@@ -1754,7 +1756,7 @@ export default function TeacherDashboardPage() {
           </Card>
         )}
 
-        {currentTab === "calidad" && (
+        {currentTab === "calidad" && session?.displayRole !== "Personal" && (
           <div className="pt-4">
             <DashboardCalidadContent allowTeacher />
           </div>

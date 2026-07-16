@@ -44,15 +44,6 @@ TIPO_DOCUMENTO_CHOICES = [
     ('funciones_acervo_bibliografico', 'Funciones > Gestión del Acervo y Recursos Bibliográficos'),
 ]
 
-# Ejes del CAC (checklist de aseguramiento de calidad)
-EJE_CHOICES = [
-    ('curriculo', 'Currículo'),
-    ('docencia', 'Docencia'),
-    ('investigacion', 'Investigación e Innovación'),
-    ('vinculacion', 'Vinculación con la Sociedad'),
-    ('funciones', 'Funciones'),
-]
-
 # Mapa de eje -> (prefijo, lista de estándares)
 CATALOGO_ESTANDARES = [
     ('curriculo', 'Currículo', [
@@ -107,10 +98,27 @@ def obtener_eje_estandar(tipo_documento):
     return ('', '', tipo_documento)
 
 ROL_CHOICES = [
-    ('estudiante', 'Estudiante'),
-    ('docente', 'Docente'),
-    ('calidad', 'Aseguramiento de Calidad'),
+    ('administrador', 'Administrador'),
+    ('asistente_calidad', 'Asistente de Calidad'),
+    ('personal', 'Personal'),
 ]
+
+
+def asignar_permisos_por_rol(rol: str) -> dict:
+    """Retorna los permisos por defecto según el rol asignado."""
+    permisos = {
+        'puede_validar': True,
+        'puede_repositorio': True,
+        'puede_dashboard_visual': True,
+        'puede_gestionar_usuarios': False,
+    }
+    if rol == 'administrador':
+        permisos['puede_gestionar_usuarios'] = True
+    elif rol == 'asistente_calidad':
+        permisos['puede_gestionar_usuarios'] = False
+    elif rol == 'personal':
+        permisos['puede_dashboard_visual'] = False
+    return permisos
 
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
@@ -171,11 +179,9 @@ class Document(models.Model):
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='pendiente')
     plantilla_nombre = models.CharField(max_length=255)
     plantilla_template = models.ForeignKey(FormatTemplate, on_delete=models.SET_NULL, null=True, blank=True)
-    tiempo_validacion = models.IntegerField(null=True, blank=True)
     razon_rechazo = models.TextField(blank=True)
     diferencias = models.JSONField(default=list, blank=True)
     elemento_status = models.JSONField(default=dict, blank=True)
-    resolucion_dpi = models.IntegerField(null=True, blank=True, help_text="Resolución detectada del PDF escaneado (≥300ppp requerido)")
     
     fecha_carga = models.DateTimeField(auto_now_add=True)
     fecha_validacion = models.DateTimeField(null=True, blank=True)
@@ -190,13 +196,7 @@ class Document(models.Model):
 
 
 class UserProfile(models.Model):
-    """Perfil de usuario estudiante con datos ULEAM"""
-    
-    CARRERA_CHOICES = [
-        ('TI', 'Ingeniería en Tecnología de la Información'),
-        ('AGRONE', 'Agronegocios'),
-        ('AGROPE', 'Ingeniería Agropecuaria'),
-    ]
+    """Perfil de usuario con datos ULEAM y permisos por rol"""
     
     FACULTAD_CHOICES = [
         ('FCVT', 'Facultad Ciencias Vida y Tecnologías'),
@@ -204,19 +204,20 @@ class UserProfile(models.Model):
     
     usuario = models.OneToOneField(User, on_delete=models.CASCADE, related_name='perfil_uleam')
     nombre_completo = models.CharField(max_length=255)
-    cedula = models.CharField(max_length=20, unique=True, null=True, blank=True)  # Ej: 1351156755
-    email_institucional = models.EmailField(unique=True)  # Ej: e1351156755@live.uleam.edu.ec
-    rol_institucional = models.CharField(max_length=20, choices=ROL_CHOICES, default='estudiante')
-    carrera = models.CharField(max_length=20, choices=CARRERA_CHOICES, blank=True, default='')
+    cedula = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    rol_institucional = models.CharField(max_length=20, choices=ROL_CHOICES, default='personal')
     facultad = models.CharField(max_length=20, choices=FACULTAD_CHOICES, default='FCVT')
     
-    # Datos de contacto adicionales
-    celular = models.CharField(max_length=15, blank=True)
+    # Permisos por usuario (toggleables por administrador)
+    puede_validar = models.BooleanField(default=True, help_text="Puede acceder al módulo de validación de documentos")
+    puede_repositorio = models.BooleanField(default=True, help_text="Puede acceder al repositorio institucional")
+    puede_dashboard_visual = models.BooleanField(default=True, help_text="Puede acceder al panel visual/dashboard")
+    puede_gestionar_usuarios = models.BooleanField(default=False, help_text="Puede acceder al panel de gestión de usuarios")
+    
+    # Datos de contacto
     correo_personal = models.EmailField(blank=True)
     must_change_password = models.BooleanField(default=True)
     temp_password_expires_at = models.DateTimeField(null=True, blank=True)
-    password_changed_at = models.DateTimeField(null=True, blank=True)
-    last_resend_password_at = models.DateTimeField(null=True, blank=True)
     
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
@@ -227,70 +228,17 @@ class UserProfile(models.Model):
         ordering = ['-fecha_creacion']
     
     def __str__(self):
-        return f"{self.nombre_completo} ({self.cedula})"
+        return f"{self.nombre_completo} ({self.rol_institucional})"
+    
+    def dict_permisos(self) -> dict:
+        """Retorna un diccionario con los permisos del usuario."""
+        return {
+            'puede_validar': self.puede_validar,
+            'puede_repositorio': self.puede_repositorio,
+            'puede_dashboard_visual': self.puede_dashboard_visual,
+            'puede_gestionar_usuarios': self.puede_gestionar_usuarios,
+        }
 
-
-
-class FormatoDocumento(models.Model):
-    """
-    Template de formato que el QA Manager sube y gestiona.
-    Los estudiantes generan documentos usando estos formatos.
-    """
-    
-    ESTADO_CHOICES = [
-        ('pendiente_revision', 'Pendiente Revisión'),
-        ('aprobado', 'Aprobado'),
-        ('rechazado', 'Rechazado'),
-        ('archivado', 'Archivado'),
-    ]
-    
-    # Identificación
-    nombre = models.CharField(max_length=255)
-    codigo_formato = models.CharField(max_length=50, unique=True)  # Ej: PAP-01-F-006
-    descripcion = models.TextField(blank=True)
-    
-    # Archivo template
-    plantilla_pdf = models.FileField(upload_to='formatos/templates/%Y/%m/%d/')
-    
-    # Campos disponibles que puede llenar el usuario (JSON)
-    campos_disponibles = models.JSONField(
-        default=list,
-        help_text="Lista de campos que el usuario puede llenar: ['nombre_estudiante', 'cedula', ...]"
-    )
-    
-    # Datos de gestión
-    estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default='pendiente_revision')
-    subido_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='formatos_subidos')
-    aprobado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='formatos_aprobados')
-    razon_rechazo = models.TextField(blank=True)
-    
-    # Tipo de documento
-    tipo_documento = models.CharField(
-        max_length=30,
-        choices=[
-            ('solicitud_ppp', 'Solicitud PPP'),
-            ('solicitud_vinculacion', 'Solicitud Vinculación'),
-            ('certificado', 'Certificado'),
-            ('otro', 'Otro'),
-        ],
-        default='solicitud_ppp'
-    )
-    
-    # Timestamps
-    fecha_creacion = models.DateTimeField(auto_now_add=True)
-    fecha_actualizacion = models.DateTimeField(auto_now=True)
-    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
-    
-    class Meta:
-        verbose_name = 'Formato Documento'
-        verbose_name_plural = 'Formatos Documentos'
-        ordering = ['-fecha_creacion']
-        indexes = [
-            models.Index(fields=['estado', 'tipo_documento']),
-        ]
-    
-    def __str__(self):
-        return f"{self.codigo_formato} - {self.nombre} ({self.get_estado_display()})"
 
 
 class DocumentRepository(models.Model):
@@ -380,4 +328,32 @@ class DocumentRepository(models.Model):
 
     def __str__(self):
         return f"{self.usuario.username} - {self.nombre_documento} ({self.estado_validacion})"
+
+
+class SiteConfig(models.Model):
+    storage_path = models.CharField(
+        max_length=500,
+        default='media/repositorio',
+        help_text="Ruta donde se almacenan los documentos aprobados del repositorio"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='configs_updated'
+    )
+
+    class Meta:
+        verbose_name = "Configuración del Sitio"
+        verbose_name_plural = "Configuraciones del Sitio"
+
+    def __str__(self):
+        return f"Storage: {self.storage_path}"
+
+    @classmethod
+    def get_config(cls):
+        config, _ = cls.objects.get_or_create(pk=1)
+        return config
 

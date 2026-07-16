@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import ProtectedRoute from "@/components/protected-route";
+import { getSiteConfig, getRepositoryList, deleteRepositoryDocument } from "@/lib/api";
 
 
 interface DocumentoRepository {
@@ -91,29 +93,23 @@ export default function Dashboard() {
   const [files, setFiles] = useState<DocumentoRepository[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [storagePath, setStoragePath] = useState("media/repositorio");
 
   const [activeEje, setActiveEje] = useState(EJS_CAC[0]);
   const [activeEstandar, setActiveEstandar] = useState<string | null>(null);
 
-  const API_BASE = "http://localhost:8000";
+  const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
   const getFileUrl = (doc: DocumentoRepository): string | null => {
     const url = doc.archivo_url;
     if (!url) return null;
     if (url.startsWith('http')) return url;
-    return `${API_BASE}/media/${url.replace(/^media\//, '').replace(/^\//, '')}`;
+    return `${API_BASE}/api/repository/file/${doc.id}/`;
   };
-
-  const MI_TOKEN = "86c675e7a1a79304635c0d93648a6f4be3fb22ad";
 
   const fetchFiles = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/repository/list/', {
-        headers: { 'Authorization': `Token ${MI_TOKEN}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setFiles(data.documentos || []);
-      }
+      const docs = await getRepositoryList();
+      setFiles(docs);
     } catch (error) {
       console.error("Error de conexión:", error);
     }
@@ -121,6 +117,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchFiles();
+    getSiteConfig().then(c => setStoragePath(c.storage_path)).catch(() => {});
   }, []);
 
   const getEjeCount = (ejeId: string) => files.filter(f => f.tipo_documento.startsWith(ejeId)).length;
@@ -149,11 +146,8 @@ export default function Dashboard() {
     let success = 0;
     for (const id of selectedIds) {
       try {
-        const res = await fetch(`http://127.0.0.1:8000/api/repository/delete/${id}/`, {
-          method: 'DELETE',
-          headers: { 'Authorization': `Token ${MI_TOKEN}` }
-        });
-        if (res.ok) success++;
+        const ok = await deleteRepositoryDocument(id);
+        if (ok) success++;
       } catch {}
     }
     setSelectedIds(new Set());
@@ -168,13 +162,14 @@ export default function Dashboard() {
   });
 
   return (
+    <ProtectedRoute requiredPermission="puede_repositorio">
     <div className="p-6 bg-slate-50 min-h-screen font-sans text-slate-700">
       
-      {/* 🚀 AQUÍ ESTÁ LA MAGIA: El Header con el botón de regreso incorporado */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start gap-4 mb-6">
         <div className="flex items-center gap-3">
           <Link 
-            href="/teacher-dashboard" 
+            href="/main" 
             className="bg-white hover:bg-slate-100 text-slate-500 border border-gray-200 p-2 rounded-lg transition shadow-sm inline-flex items-center justify-center group"
             title="Volver al Panel del Docente"
           >
@@ -386,7 +381,7 @@ export default function Dashboard() {
             <div className="text-[11px] text-slate-500">
               <span className="font-medium">Destino físico actual: </span>
               <span className="font-mono font-bold text-slate-700 underline bg-white px-1.5 py-0.5 rounded border border-gray-100">
-                /media/repositorio/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje.id}/general`}
+                {storagePath}/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje.id}/general`}
               </span>
             </div>
           </div>
@@ -394,5 +389,6 @@ export default function Dashboard() {
         </div>
       </div>
     </div>
+    </ProtectedRoute>
   );
 }

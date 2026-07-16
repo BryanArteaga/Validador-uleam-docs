@@ -1,13 +1,13 @@
-Django==4.2.7
-djangorestframework==3.14.0
-django-cors-headers==4.3.1
-djangorestframework-simplejwt==5.3.1
-psycopg2-binary==2.9.12
-python-dotenv==1.0.0
-pillow==11.0.0
-numpy==2.1.0
+Django
+djangorestframework
+django-cors-headers
+djangorestframework-simplejwt
+psycopg2-binary
+python-dotenv
+pillow
+numpy
 
-# OCR y PDF (ahora instalados con Tesseract del sistema)
-pdf2image==1.16.3
-pytesseract==0.3.10
-pdfplumber==0.7.6
+# OCR y PDF
+rapidocr-onnxruntime
+pdfplumber
+PyMuPDF

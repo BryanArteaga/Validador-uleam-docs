@@ -8,6 +8,9 @@ import {
   AuthLoginResponse,
   AuthRegisterPayload,
   AuthRegisterResponse,
+  CreateUserPayload,
+  UpdateUserPayload,
+  UserManagement,
   Document,
   DocumentStatus,
   ValidationDifference,
@@ -227,17 +230,23 @@ export async function uploadDocument(
   signal?: AbortSignal
 ): Promise<Document | null> {
   try {
+    const token = await getValidAccessToken()
+    const session = getSession()
+    const userId = (session as any)?.userId || 1
     const url = `${API_BASE_URL}/documents/`
     console.log('[API] Uploading document to:', url, 'Format:', format)
     
     const formData = new FormData()
     formData.append("archivo", file)
     formData.append("plantilla_nombre", format)
-    formData.append("usuario", "1") // Mock user ID
+    formData.append("usuario", String(userId))
     formData.append("estado", "pendiente")
 
     const response = await fetch(url, {
       method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
       body: formData,
       signal,
     })
@@ -630,4 +639,142 @@ export async function validateDocument(
   }
 
   return data as DocumentValidationResponsePayload
+}
+
+// ── User Management API ───────────────────────────────────────
+
+/**
+ * List all users (requires gestionar_usuarios permission)
+ */
+export async function getUsers(): Promise<UserManagement[]> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/users/`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudieron obtener los usuarios')
+  }
+
+  const data = await response.json()
+  return data.usuarios || []
+}
+
+/**
+ * Create a new user (requires gestionar_usuarios permission)
+ */
+export async function createUser(
+  payload: CreateUserPayload,
+): Promise<{ usuario: UserManagement; contrasena_default: string }> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/users/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.nombres?.[0] || data?.apellidos?.[0] || data?.correo_institucional?.[0] || data?.error || 'No se pudo crear el usuario'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+/**
+ * Update user data and permissions
+ */
+export async function updateUser(
+  userId: number,
+  payload: UpdateUserPayload,
+): Promise<UserManagement> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/users/${userId}/`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.error || data?.nombres?.[0] || data?.apellidos?.[0] || 'No se pudo actualizar el usuario'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+/**
+ * Deactivate a user (soft delete, preserves audit trail)
+ */
+export async function deleteUser(userId: number): Promise<void> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/users/${userId}/`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudo desactivar el usuario')
+  }
+}
+
+/**
+ * Reactivate a deactivated user
+ */
+export async function activateUser(userId: number): Promise<void> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/users/${userId}/activate/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudo activar el usuario')
+  }
+}
+
+export async function getSiteConfig(): Promise<{ storage_path: string; updated_at: string; updated_by: string | null }> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/config/storage/`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw new Error('No se pudo obtener la configuración')
+  return response.json()
+}
+
+export async function updateSiteConfig(storage_path: string): Promise<{ storage_path: string; updated_at: string; updated_by: string | null }> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/config/storage/`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ storage_path }),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.detail || 'No se pudo guardar la configuración')
+  }
+  return response.json()
 }

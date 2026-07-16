@@ -1,18 +1,37 @@
+// ── Roles y permisos ──────────────────────────────────────────
+
+export type UserRole = "administrador" | "asistente_calidad" | "personal"
+
+export interface UserPermissions {
+  puede_validar: boolean
+  puede_repositorio: boolean
+  puede_dashboard_visual: boolean
+  puede_gestionar_usuarios: boolean
+}
+
+// ── Session ───────────────────────────────────────────────────
+
 export type SessionState = {
   accessToken: string
   access?: string
   refreshToken: string
+  userId: number
   username: string
   email: string
   nombreCompleto: string
   cedula?: string
   mustChangePassword: boolean
+  rol?: UserRole
+  permissions?: UserPermissions
   isStaff?: boolean
   isSuperuser?: boolean
+  // Legacy fields (backward compatibility)
   userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher" | "calidad"
-  role?: "student" | "teacher" | "calidad"
+  userRole?: string
+  role?: string
 } | null
+
+// ── Documentos ────────────────────────────────────────────────
 
 export type DocumentStatus = "aprobado" | "rechazado" | "pendiente"
 export type DocumentType = "digital" | "escaneado" | "desconocido"
@@ -28,15 +47,15 @@ export interface Document {
   id: string
   fileName: string
   uploadDate: string
-  uploadTime: string // HH:mm:ss
+  uploadTime: string
   status: DocumentStatus
-  format: string // Nombre del formato/plantilla
-  detectedType?: DocumentType // Tipo detectado automáticamente
-  validationTime?: number // en segundos
+  format: string
+  detectedType?: DocumentType
+  validationTime?: number
   rejectionReason?: string
-  differences?: ValidationDifference[] // Detalles de qué no coincide
-  elementoStatus?: Record<string, boolean> // Qué elementos se encontraron (true/false)
-  fileUrl?: string // URL del archivo para vista previa
+  differences?: ValidationDifference[]
+  elementoStatus?: Record<string, boolean>
+  fileUrl?: string
 }
 
 export interface UserStats {
@@ -55,10 +74,16 @@ export interface User {
   maxAttempts: number
 }
 
+// ── Auth ──────────────────────────────────────────────────────
+
 export interface AuthRegisterPayload {
   nombres: string
   apellidos: string
   correo_institucional: string
+  rol?: UserRole
+  cedula?: string
+  carrera?: string
+  celular?: string
 }
 
 export interface AuthLoginPayload {
@@ -73,19 +98,14 @@ export interface AuthChangePasswordPayload {
 }
 
 export interface AuthSessionUser {
-  // User identification
   id: number
   username: string
   email: string
   nombre_completo: string
   cedula?: string
-  // Permissions
+  rol?: UserRole
   is_staff?: boolean
   is_superuser?: boolean
-  // Role detection by email domain
-  user_type?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  role?: "estudiante" | "docente" | "calidad"
-  user_role?: "estudiante" | "docente" | "calidad"
 }
 
 export interface AuthLoginResponse {
@@ -96,15 +116,65 @@ export interface AuthLoginResponse {
   }
   must_change_password: boolean
   usuario: AuthSessionUser
+  permisos: UserPermissions
 }
 
 export interface AuthRegisterResponse {
   message: string
   correo_institucional: string
-  cedula: string
+  contrasena_default: string
   must_change_password: boolean
-  temp_password_expires_at: string | null
+  usuario: {
+    id: number
+    username: string
+    email: string
+    nombre_completo: string
+    rol: UserRole
+  }
 }
+
+// ── Gestión de usuarios ───────────────────────────────────────
+
+export interface UserManagement {
+  id: number
+  username: string
+  email: string
+  first_name: string
+  last_name: string
+  nombre_completo: string
+  cedula?: string
+  rol: UserRole
+  is_active: boolean
+  puede_validar: boolean
+  puede_repositorio: boolean
+  puede_dashboard_visual: boolean
+  puede_gestionar_usuarios: boolean
+  must_change_password: boolean
+  fecha_creacion?: string
+}
+
+export interface CreateUserPayload {
+  nombres: string
+  apellidos: string
+  correo_institucional: string
+  rol: UserRole
+  cedula?: string
+}
+
+export interface UpdateUserPayload {
+  nombres?: string
+  apellidos?: string
+  cedula?: string
+  correo_personal?: string
+  correo_institucional?: string
+  rol?: UserRole
+  puede_validar?: boolean
+  puede_repositorio?: boolean
+  puede_dashboard_visual?: boolean
+  puede_gestionar_usuarios?: boolean
+}
+
+// ── Estándares CAC ────────────────────────────────────────────
 
 export interface Estandar {
   id: string
@@ -120,6 +190,8 @@ export interface EjeCAC {
 export interface StandardsResponse {
   ejes: EjeCAC[]
 }
+
+// ── Validación institucional ──────────────────────────────────
 
 export type DocumentoInstitucionalType = "memorando" | "horario_docente" | "calendario_actividades" | string
 

@@ -4,18 +4,24 @@ import { useEffect, useState, useRef } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { DashboardCalidadContent } from "@/components/calidad-content"
-import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, Folder, ChevronRight, ExternalLink, Trash2, Search, ChevronUp, Eye } from "lucide-react"
+import ProtectedRoute from "@/components/protected-route"
+import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, ChevronRight, Trash2, Search, ChevronUp, Eye, Users, Pencil, UserCheck, UserX, Loader2, Plus, Lock, CheckCircle, AlertTriangle, HardDrive } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Switch } from "@/components/ui/switch"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog"
 import {
   Select,
@@ -25,26 +31,35 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken, deleteRepositoryDocument, saveRepository } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken, getUsers, createUser, updateUser, deleteUser, activateUser, changePassword, getSiteConfig, updateSiteConfig } from "@/lib/api"
 import type {
   DocumentValidationHistoryItem,
   EjeCAC,
+  UserManagement,
+  CreateUserPayload,
+  UpdateUserPayload,
+  UserRole,
 } from "@/lib/types"
 
 type SessionState = {
   accessToken: string
   access?: string
   refreshToken: string
+  userId: number
   username: string
   email: string
   nombreCompleto: string
   cedula?: string
   mustChangePassword: boolean
+  rol?: "administrador" | "asistente_calidad" | "personal"
+  permissions?: {
+    puede_validar: boolean
+    puede_repositorio: boolean
+    puede_dashboard_visual: boolean
+    puede_gestionar_usuarios: boolean
+  }
   isStaff?: boolean
   isSuperuser?: boolean
-  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher" | "calidad"
-  role?: "student" | "teacher" | "calidad"
 } | null
 
 type TeacherNotice = {
@@ -75,7 +90,7 @@ type FileEntry = {
 
 const MAX_FILES = 6
 
-type ValidationTab = "dashboard" | "validar" | "historial" | "repositorio" | "calidad"
+type ValidationTab = "dashboard" | "validar" | "historial" | "calidad" | "gestion"
 
 function getStoredSession(): SessionState {
   if (typeof window === "undefined") return null
@@ -88,9 +103,15 @@ function getStoredSession(): SessionState {
   }
 }
 
-function getValidationHistory(): DocumentValidationHistoryItem[] {
+function getUserKey(session: SessionState): string {
+  if (!session) return "anonymous"
+  return String(session.userId || session.email || "anonymous")
+}
+
+function getValidationHistory(userKey?: string): DocumentValidationHistoryItem[] {
   if (typeof window === "undefined") return []
-  const raw = window.localStorage.getItem("uleam-validation-history")
+  const key = userKey ? `uleam-validation-history-${userKey}` : "uleam-validation-history"
+  const raw = window.localStorage.getItem(key)
   if (!raw) return []
   try {
     return JSON.parse(raw) as DocumentValidationHistoryItem[]
@@ -99,9 +120,10 @@ function getValidationHistory(): DocumentValidationHistoryItem[] {
   }
 }
 
-function saveValidationHistory(items: DocumentValidationHistoryItem[]): void {
+function saveValidationHistory(items: DocumentValidationHistoryItem[], userKey?: string): void {
   if (typeof window === "undefined") return
-  window.localStorage.setItem("uleam-validation-history", JSON.stringify(items))
+  const key = userKey ? `uleam-validation-history-${userKey}` : "uleam-validation-history"
+  window.localStorage.setItem(key, JSON.stringify(items))
 }
 
 const COLOR_EJES: Record<string, string> = {
@@ -154,6 +176,18 @@ export default function TeacherDashboardPage() {
   } | null>(null)
   const [savedRuta, setSavedRuta] = useState<string | null>(null)
 
+  // Validation progress state
+  const [validationProgress, setValidationProgress] = useState({ current: 0, total: 0, currentFile: '' })
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
+  const [validationSummary, setValidationSummary] = useState<{
+    open: boolean
+    approved: number
+    rejected: number
+    errors: number
+    total: number
+    files: { name: string; status: 'approved' | 'rejected' | 'error'; reason?: string }[]
+  }>({ open: false, approved: 0, rejected: 0, errors: 0, total: 0, files: [] })
+
   // History state
   const [validationHistory, setValidationHistory] = useState<DocumentValidationHistoryItem[]>([])
   const [historyFilter, setHistoryFilter] = useState<'TODOS' | 'APROBADO' | 'RECHAZADO'>('TODOS')
@@ -161,14 +195,40 @@ export default function TeacherDashboardPage() {
   const [historySearch, setHistorySearch] = useState('')
   // Repository documents fetched from backend (raw shape)
   const [repositoryDocs, setRepositoryDocs] = useState<any[]>([])
-  const [selectedFolder, setSelectedFolder] = useState<string>('')
-  const [selectedDocIds, setSelectedDocIds] = useState<Set<string | number>>(new Set())
-  const [deletingDocs, setDeletingDocs] = useState(false)
+
+  // User management state
+  const [gestionUsers, setGestionUsers] = useState<UserManagement[]>([])
+  const [gestionLoading, setGestionLoading] = useState(false)
+  const [gestionError, setGestionError] = useState("")
+  const [showCreateUser, setShowCreateUser] = useState(false)
+  const [createUserForm, setCreateUserForm] = useState({ nombres: "", apellidos: "", correo_institucional: "", rol: "personal" as UserRole, cedula: "" })
+  const [createUserLoading, setCreateUserLoading] = useState(false)
+  const [createUserResult, setCreateUserResult] = useState<{ user: UserManagement; password: string } | null>(null)
+  const [editUser, setEditUser] = useState<UserManagement | null>(null)
+  const [editUserForm, setEditUserForm] = useState({ nombres: "", apellidos: "", correo_institucional: "", rol: "personal" as UserRole, cedula: "", puede_validar: false, puede_repositorio: false, puede_dashboard_visual: false, puede_gestionar_usuarios: false })
+
+  // Change password modal state
+  const [showChangePassword, setShowChangePassword] = useState(false)
+  const [changePasswordForm, setChangePasswordForm] = useState({ current_password: "", new_password: "", confirm_password: "" })
+  const [changePasswordLoading, setChangePasswordLoading] = useState(false)
+  const [changePasswordError, setChangePasswordError] = useState("")
+
+  // Confirmation modal state
+  const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; onConfirm: (() => Promise<void>) | null; loading: boolean; variant?: "danger" | "warning" | "primary" }>({ open: false, title: "", message: "", onConfirm: null, loading: false })
+
+  // Feedback modal state
+  const [feedbackModal, setFeedbackModal] = useState<{ open: boolean; title: string; message: string; type: "success" | "error" }>({ open: false, title: "", message: "", type: "success" })
+
+  // Site config state
+  const [storagePath, setStoragePath] = useState("")
+  const [configLoading, setConfigLoading] = useState(true)
+  const [configSaving, setConfigSaving] = useState(false)
+  const [configMessage, setConfigMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
 
   // Auto-redirect after approved validation
   useEffect(() => {
     if (validationResult?.estado === "APROBADO") {
-      const timer = setTimeout(() => setCurrentTab("repositorio"), 4000)
+      const timer = setTimeout(() => router.push("/dashboard"), 4000)
       return () => clearTimeout(timer)
     }
   }, [validationResult?.estado])
@@ -184,25 +244,42 @@ export default function TeacherDashboardPage() {
   }
 
   useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const config = await getSiteConfig()
+        setStoragePath(config.storage_path)
+      } catch {
+        setStoragePath("media/repositorio")
+      } finally {
+        setConfigLoading(false)
+      }
+    }
+    loadConfig()
+  }, [])
+
+  const handleSaveConfig = async () => {
+    setConfigSaving(true)
+    setConfigMessage(null)
+    try {
+      const result = await updateSiteConfig(storagePath.trim())
+      setStoragePath(result.storage_path)
+      setConfigMessage({ type: "success", text: "Configuración guardada correctamente" })
+    } catch (e: unknown) {
+      setConfigMessage({ type: "error", text: e instanceof Error ? e.message : "Error al guardar" })
+    } finally {
+      setConfigSaving(false)
+    }
+  }
+
+  useEffect(() => {
     const stored = getStoredSession()
     if (!stored) {
       router.replace("/")
       return
     }
 
-    if (stored.role === "calidad" || stored.userRole === "calidad") {
-      router.replace("/teacher-dashboard")
-      return
-    }
-
-    // Verificar que sea docente
-    if (stored.userType !== "DOCENTE" && !stored.isStaff && !stored.isSuperuser) {
-      router.replace("/")
-      return
-    }
-
     setSession(stored)
-    setValidationHistory(getValidationHistory())
+    setValidationHistory(getValidationHistory(getUserKey(stored)))
     ;(async () => {
       const ejes = await fetchStandards()
       setEjesCatalogo(ejes)
@@ -218,66 +295,17 @@ export default function TeacherDashboardPage() {
     })()
   }, [router])
 
-  const toggleDocSelection = (id: string | number) => {
-    setSelectedDocIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const toggleAllDocs = (ids: (string | number)[]) => {
-    setSelectedDocIds((prev) => {
-      if (ids.every((id) => prev.has(id))) {
-        return new Set()
-      }
-      return new Set(ids)
-    })
-  }
-
-  const handleBulkDelete = async () => {
-    if (selectedDocIds.size === 0) return
-    const confirmed = window.confirm(`\u00bfEliminar ${selectedDocIds.size} documento${selectedDocIds.size !== 1 ? 's' : ''} del repositorio?`)
-    if (!confirmed) return
-
-    setDeletingDocs(true)
-    let successCount = 0
-    const failedIds: (string | number)[] = []
-    for (const id of selectedDocIds) {
-      const ok = await deleteRepositoryDocument(id, session?.accessToken)
-      if (ok) successCount++
-      else failedIds.push(id)
-    }
-    setRepositoryDocs((prev) => prev.filter((d) => !selectedDocIds.has(d.id) || failedIds.includes(d.id)))
-    setSelectedDocIds(new Set(failedIds))
-    // Track deletions so localStorage fallback doesn't re-add them
-    const deletedIds = getDeletedRepoIds()
-    for (const id of selectedDocIds) {
-      if (!failedIds.includes(id)) {
-        deletedIds.add(String(id))
-      }
-    }
-    saveDeletedRepoIds(deletedIds)
-    setDeletingDocs(false)
-    setNotice({
-      kind: successCount > 0 ? 'success' : 'error',
-      title: successCount > 0 ? 'Documentos eliminados' : 'Error',
-      description: successCount > 0
-        ? `${successCount} documento${successCount !== 1 ? 's' : ''} eliminado${successCount !== 1 ? 's' : ''} correctamente`
-        : 'No se pudo eliminar ning\u00fan documento',
-    })
-  }
-  
-  const getDeletedRepoIds = (): Set<string> => {
+  const getDeletedRepoIds = (userKey?: string): Set<string> => {
     if (typeof window === 'undefined') return new Set()
-    const raw = window.localStorage.getItem('uleam-repo-deleted-ids')
+    const key = userKey ? `uleam-repo-deleted-ids-${userKey}` : 'uleam-repo-deleted-ids'
+    const raw = window.localStorage.getItem(key)
     return new Set(raw ? JSON.parse(raw) : [])
   }
 
-  const saveDeletedRepoIds = (ids: Set<string>) => {
+  const saveDeletedRepoIds = (ids: Set<string>, userKey?: string) => {
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('uleam-repo-deleted-ids', JSON.stringify([...ids]))
+      const key = userKey ? `uleam-repo-deleted-ids-${userKey}` : 'uleam-repo-deleted-ids'
+      window.localStorage.setItem(key, JSON.stringify([...ids]))
     }
   }
 
@@ -289,8 +317,9 @@ export default function TeacherDashboardPage() {
         return docs
       }
       // Fallback: use approved history from localStorage, minus deleted IDs
-      const history = getValidationHistory()
-      const deletedIds = getDeletedRepoIds()
+      const uk = getUserKey(session)
+      const history = getValidationHistory(uk)
+      const deletedIds = getDeletedRepoIds(uk)
       if (history && history.length > 0) {
         const mapped = history
           .filter((d) => d.estado === 'APROBADO' && !deletedIds.has(String(d.id)))
@@ -325,33 +354,8 @@ export default function TeacherDashboardPage() {
     const url = doc?.archivo_url || doc?.fileUrl || (doc as any)?.archivoUrl
     if (!url) return null
     if (url.startsWith('http')) return url
+    if (doc?.id) return `${API_BASE}/api/repository/file/${doc.id}/`
     return `${API_BASE}/media/${url.replace(/^media\//, '').replace(/^\//, '')}`
-  }
-
-  function getCleanDocumentName(doc: any) {
-    const rawName = String(doc?.nombre_documento || doc?.fileName || '')
-    return rawName.split('/').pop() || rawName
-  }
-
-  function getEjeLabel(doc: any) {
-    const tipo = String(doc?.tipo_documento || '')
-    for (const eje of ejesCatalogo) {
-      for (const est of eje.estandares) {
-        if (est.id === tipo) return eje.eje_nombre
-      }
-    }
-    const prefix = tipo.split('_')[0]
-    return getEjeNombre(prefix) || 'Repositorio'
-  }
-
-  function getEstandarLabel(doc: any) {
-    const tipo = String(doc?.tipo_documento || '')
-    for (const eje of ejesCatalogo) {
-      for (const est of eje.estandares) {
-        if (est.id === tipo) return est.nombre
-      }
-    }
-    return tipo
   }
 
   useEffect(() => {
@@ -476,32 +480,6 @@ export default function TeacherDashboardPage() {
         setValidationResult(result)
       }
 
-      // Save to repository (best-effort)
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          await saveRepository({
-            nombre_documento: entry.name,
-            tipo_documento: selectedEstandar,
-            estado_validacion: result.estado.toLowerCase(),
-            firmas_detectadas: result.firmasDetectadas,
-            sellos_detectados: result.sellosDetectados,
-            logo_detectado: !!(uploaded as any).elementoStatus?.logo_detectado,
-            fecha_detectada: !!(uploaded as any).elementoStatus?.fecha_detectada,
-            errores_validacion: result.errores || [],
-            archivo_url: (uploaded as any).fileUrl || '',
-          })
-          break
-        } catch (e: any) {
-          const msg = e?.message || ''
-          if (msg.includes('OperationalError') || msg.includes('SSL SYSCALL') || msg.includes('connection') || msg.includes('EOF')) {
-            console.warn(`saveRepository attempt ${attempt + 1} failed (DB error), retrying...`)
-            await new Promise(r => setTimeout(r, 2000))
-            continue
-          }
-          throw e
-        }
-      }
-
       // Build history item
       const detectedFirmas = result.firmasDetectadas
       const detectedSellos = result.sellosDetectados
@@ -527,9 +505,10 @@ export default function TeacherDashboardPage() {
       }
 
       // Use functional setState so each iteration sees latest history
+      const uk = getUserKey(session)
       setValidationHistory(prev => {
         const updated = [newHistoryItem, ...prev]
-        saveValidationHistory(updated)
+        saveValidationHistory(updated, uk)
         return updated
       })
 
@@ -561,59 +540,56 @@ export default function TeacherDashboardPage() {
       abortControllerRef.current = new AbortController()
       setOverallValidating(true)
       setValidationResult(null)
+      setValidationProgress({ current: 0, total: pending.length, currentFile: pending[0]?.name || '' })
 
-      for (const entry of pending) {
+      const summaryFiles: { name: string; status: 'approved' | 'rejected' | 'error'; reason?: string }[] = []
+      let approved = 0
+      let rejected = 0
+      let errors = 0
+
+      for (let i = 0; i < pending.length; i++) {
         if (abortControllerRef.current?.signal.aborted) break
-        await validateSingleFile(entry.id)
+        setValidationProgress({ current: i, total: pending.length, currentFile: pending[i].name })
+        const result = await validateSingleFile(pending[i].id)
+
+        const entry = pending[i]
+        if (result) {
+          if (result.estado === 'APROBADO') {
+            approved++
+            summaryFiles.push({ name: entry.name, status: 'approved', reason: `Cumple con todos los requisitos (${result.firmas ?? 0}f / ${result.sellos ?? 0}s)` })
+          } else {
+            rejected++
+            const reasons: string[] = []
+            if (result.errores && result.errores.length > 0) reasons.push(result.errores.join(', '))
+            summaryFiles.push({ name: entry.name, status: 'rejected', reason: reasons.length > 0 ? reasons.join('; ') : 'No cumple con los requisitos de validación' })
+          }
+        } else {
+          errors++
+          const errEntry = fileEntries.find(e => e.id === entry.id)
+          summaryFiles.push({ name: entry.name, status: 'error', reason: errEntry?.error || 'Error desconocido' })
+        }
       }
 
-      const approved = fileEntries.filter(e => e.status === 'approved').length
-      const rejected = fileEntries.filter(e => e.status === 'rejected').length
-      const errors = fileEntries.filter(e => e.status === 'error').length
-
       if (fileEntries.length > 1) {
-        setNotice({
-          kind: errors > 0 ? 'warning' : 'success',
-          title: 'Validación completada',
-          description: `${approved} aprobado${approved !== 1 ? 's' : ''}, ${rejected} rechazado${rejected !== 1 ? 's' : ''}${errors > 0 ? `, ${errors} error${errors !== 1 ? 'es' : ''}` : ''}`,
-        })
+        setValidationSummary({ open: true, approved, rejected, errors, total: pending.length, files: summaryFiles })
       }
     } finally {
       setOverallValidating(false)
+      setValidationProgress({ current: 0, total: 0, currentFile: '' })
       abortControllerRef.current = null
-      // Refresh repo list after batch
       refreshRepositoryList()
     }
   }
 
   const handleCancelAll = () => {
-    abortControllerRef.current?.abort()
-    setOverallValidating(false)
+    setCancelConfirmOpen(true)
   }
 
-  const handleDeleteRepositoryDocument = async (docId: string | number) => {
-    const confirmed = window.confirm(`\u00bfEliminar documento del repositorio?`)
-    if (!confirmed) return
-
-    const ok = await deleteRepositoryDocument(docId, session?.accessToken)
-    if (ok) {
-      setRepositoryDocs((prev) => prev.filter((d) => d.id !== docId))
-      // Track deletion so localStorage fallback doesn't re-add it
-      const deletedIds = getDeletedRepoIds()
-      deletedIds.add(String(docId))
-      saveDeletedRepoIds(deletedIds)
-      setNotice({
-        kind: "success",
-        title: "Documento eliminado",
-        description: `Documento eliminado del repositorio.`,
-      })
-    } else {
-      setNotice({
-        kind: "error",
-        title: "Error al eliminar",
-        description: "No se pudo eliminar el documento. Intenta de nuevo.",
-      })
-    }
+  const confirmCancel = () => {
+    abortControllerRef.current?.abort()
+    setOverallValidating(false)
+    setValidationProgress({ current: 0, total: 0, currentFile: '' })
+    setCancelConfirmOpen(false)
   }
 
   const handleResetForm = () => {
@@ -635,7 +611,8 @@ export default function TeacherDashboardPage() {
       setSavedRuta(null)
       // Clear local storage cache to avoid stale counts
       if (typeof window !== 'undefined') {
-        window.localStorage.removeItem('uleam-validation-history')
+        const uk = getUserKey(session)
+        window.localStorage.removeItem(`uleam-validation-history-${uk}`)
       }
       setNotice({
         kind: "success",
@@ -678,6 +655,113 @@ export default function TeacherDashboardPage() {
     }
   }
 
+  // ── User management functions ────────────────────────────────
+  const ROL_LABELS: Record<UserRole, string> = { administrador: "Administrador", asistente_calidad: "Asistente de Calidad", personal: "Personal" }
+  const ROL_BADGE_COLORS: Record<UserRole, string> = { administrador: "bg-red-100 text-red-800", asistente_calidad: "bg-blue-100 text-blue-800", personal: "bg-slate-100 text-slate-700" }
+
+  const loadGestionUsers = async () => {
+    setGestionLoading(true)
+    setGestionError("")
+    try { setGestionUsers(await getUsers()) } catch (e: unknown) { setGestionError(e instanceof Error ? e.message : "Error al cargar usuarios") } finally { setGestionLoading(false) }
+  }
+
+  const handleCreateGestionUser = async () => {
+    setCreateUserLoading(true)
+    setGestionError("")
+    try {
+      const payload: CreateUserPayload = { nombres: createUserForm.nombres.trim(), apellidos: createUserForm.apellidos.trim(), correo_institucional: createUserForm.correo_institucional.trim().toLowerCase(), rol: createUserForm.rol, cedula: createUserForm.cedula.trim() || undefined }
+      const result = await createUser(payload)
+      setCreateUserResult({ user: result.usuario, password: result.contrasena_default })
+      setCreateUserForm({ nombres: "", apellidos: "", correo_institucional: "", rol: "personal", cedula: "" })
+      await loadGestionUsers()
+    } catch (e: unknown) { setGestionError(e instanceof Error ? e.message : "Error al crear usuario") } finally { setCreateUserLoading(false) }
+  }
+
+  const openEditGestionUser = (u: UserManagement) => {
+    setEditUser(u)
+    setEditUserForm({ nombres: u.first_name || "", apellidos: u.last_name || "", correo_institucional: u.email || "", rol: u.rol, cedula: u.cedula || "", puede_validar: u.puede_validar, puede_repositorio: u.puede_repositorio, puede_dashboard_visual: u.puede_dashboard_visual, puede_gestionar_usuarios: u.puede_gestionar_usuarios })
+  }
+
+  const handleEditGestionUser = async () => {
+    if (!editUser) return
+    setConfirmModal({ open: true, title: "Confirmar Edición", message: `¿Deseas guardar los cambios de ${editUser.nombre_completo}?`, variant: "primary", loading: false, onConfirm: async () => {
+      setConfirmModal(prev => ({ ...prev, loading: true }))
+      setGestionError("")
+      try {
+        const payload: UpdateUserPayload = { nombres: editUserForm.nombres.trim(), apellidos: editUserForm.apellidos.trim(), correo_institucional: editUserForm.correo_institucional.trim() || undefined, rol: editUserForm.rol, cedula: editUserForm.cedula.trim() || undefined, puede_validar: editUserForm.puede_validar, puede_repositorio: editUserForm.puede_repositorio, puede_dashboard_visual: editUserForm.puede_dashboard_visual, puede_gestionar_usuarios: editUserForm.puede_gestionar_usuarios }
+        await updateUser(editUser.id, payload)
+        setEditUser(null)
+        setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+        setFeedbackModal({ open: true, title: "Usuario Actualizado", message: `Los datos de ${editUser.nombre_completo} fueron actualizados correctamente.`, type: "success" })
+        await loadGestionUsers()
+      } catch (e: unknown) {
+        setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+        setFeedbackModal({ open: true, title: "Error", message: e instanceof Error ? e.message : "Error al actualizar usuario", type: "error" })
+      }
+    } })
+  }
+
+  const handleToggleGestionUser = async (u: UserManagement) => {
+    setGestionError("")
+    if (u.is_active) {
+      setConfirmModal({ open: true, title: "Desactivar Usuario", message: `¿Estás seguro de desactivar a ${u.nombre_completo}? No podrá iniciar sesión.`, variant: "danger", loading: false, onConfirm: async () => {
+        setConfirmModal(prev => ({ ...prev, loading: true }))
+        try {
+          await deleteUser(u.id)
+          setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+          setFeedbackModal({ open: true, title: "Usuario Desactivado", message: `${u.nombre_completo} fue desactivado correctamente.`, type: "success" })
+          await loadGestionUsers()
+        } catch (e: unknown) {
+          setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+          setFeedbackModal({ open: true, title: "Error", message: e instanceof Error ? e.message : "Error al desactivar usuario", type: "error" })
+        }
+      } })
+    } else {
+      setConfirmModal({ open: true, title: "Activar Usuario", message: `¿Estás seguro de activar a ${u.nombre_completo}? Podrá iniciar sesión.`, variant: "warning", loading: false, onConfirm: async () => {
+        setConfirmModal(prev => ({ ...prev, loading: true }))
+        try {
+          await activateUser(u.id)
+          setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+          setFeedbackModal({ open: true, title: "Usuario Activado", message: `${u.nombre_completo} fue activado correctamente.`, type: "success" })
+          await loadGestionUsers()
+        } catch (e: unknown) {
+          setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
+          setFeedbackModal({ open: true, title: "Error", message: e instanceof Error ? e.message : "Error al activar usuario", type: "error" })
+        }
+      } })
+    }
+  }
+
+  const handleChangePassword = async () => {
+    setChangePasswordError("")
+    if (!changePasswordForm.new_password || !changePasswordForm.confirm_password) {
+      setChangePasswordError("Ingresa y confirma la nueva contraseña."); return
+    }
+    if (changePasswordForm.new_password !== changePasswordForm.confirm_password) {
+      setChangePasswordError("Las contraseñas no coinciden."); return
+    }
+    if (changePasswordForm.new_password.length < 6) {
+      setChangePasswordError("La contraseña debe tener al menos 6 caracteres."); return
+    }
+    setChangePasswordLoading(true)
+    try {
+      const token = await getValidAccessToken()
+      await changePassword({ current_password: changePasswordForm.current_password, new_password: changePasswordForm.new_password, confirm_password: changePasswordForm.confirm_password }, token)
+      setShowChangePassword(false)
+      setChangePasswordForm({ current_password: "", new_password: "", confirm_password: "" })
+      // Clear mustChangePassword in session
+      setSession(prev => prev ? { ...prev, mustChangePassword: false } : prev)
+      if (typeof window !== "undefined") {
+        const stored = JSON.parse(window.localStorage.getItem("uleam-session") || "{}")
+        stored.mustChangePassword = false
+        window.localStorage.setItem("uleam-session", JSON.stringify(stored))
+      }
+      setFeedbackModal({ open: true, title: "Contraseña Actualizada", message: "Tu contraseña fue cambiada correctamente.", type: "success" })
+    } catch (e: unknown) { setChangePasswordError(e instanceof Error ? e.message : "Error al cambiar contraseña") } finally { setChangePasswordLoading(false) }
+  }
+
+  const getInitials = (name: string) => name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase()
+
   if (!session) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-slate-100">
@@ -691,6 +775,7 @@ export default function TeacherDashboardPage() {
   }
 
   return (
+    <ProtectedRoute requiredPermission="puede_validar">
     <main className="min-h-screen bg-slate-50">
       {/* Header */}
       <header className="border-b border-blue-900 bg-blue-950 shadow-sm">
@@ -710,7 +795,7 @@ export default function TeacherDashboardPage() {
               />
             </div>
             <span className="text-base font-bold leading-tight sm:text-xl">
-              Verificación y Cumplimiento de Estándares ULEAM
+              Panel de Validación ULEAM
             </span>
           </button>
 
@@ -733,6 +818,13 @@ export default function TeacherDashboardPage() {
                     <p className="text-xs text-slate-500">Correo</p>
                     <p className="text-sm font-medium text-slate-900 break-all">{session?.email}</p>
                   </div>
+                  <button
+                    onClick={() => { setShowProfileMenu(false); setShowChangePassword(true); setChangePasswordError(""); setChangePasswordForm({ current_password: "", new_password: "", confirm_password: "" }) }}
+                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Cambiar contraseña
+                  </button>
                   <button
                     onClick={() => {
                       handleLogout()
@@ -800,26 +892,39 @@ export default function TeacherDashboardPage() {
           >
             Historial ({validationHistory.length})
           </button>
+
           <button
-            onClick={() => router.push("/dashboard")} // 🔥 Cambia el setCurrentTab por router.push
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "repositorio"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            onClick={() => router.push("/dashboard")}
+            className="px-4 py-2 font-medium text-sm text-slate-600 hover:text-slate-900"
           >
-            Repositorio Institucional ({repositoryDocs.filter((d) => (d.estado_validacion || d.estado || 'pendiente').toString().toLowerCase() === 'aprobado').length})
+            Repositorio Institucional
           </button>
-          <button
-            onClick={() => setCurrentTab("calidad")}
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "calidad"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Panel Visual
-          </button>
+
+          {session?.permissions?.puede_dashboard_visual && (
+            <button
+              onClick={() => setCurrentTab("calidad")}
+              className={`px-4 py-2 font-medium text-sm ${
+                currentTab === "calidad"
+                  ? "border-b-2 border-slate-900 text-slate-900"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Panel Visual
+            </button>
+          )}
+          {session?.permissions?.puede_gestionar_usuarios && (
+            <button
+              onClick={() => { setCurrentTab("gestion"); loadGestionUsers() }}
+              className={`flex items-center gap-1.5 px-4 py-2 font-medium text-sm ${
+                currentTab === "gestion"
+                  ? "border-b-2 border-slate-900 text-slate-900"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Gestión de Usuarios
+            </button>
+          )}
         </div>
 
         {/* DASHBOARD TAB */}
@@ -834,7 +939,7 @@ export default function TeacherDashboardPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
                     <h4 className="text-sm font-semibold text-slate-900">Tipo de Usuario</h4>
-                    <Badge className="mt-2 bg-blue-100 text-blue-800">{session?.userType || "DESCONOCIDO"}</Badge>
+                    <Badge className="mt-2 bg-blue-100 text-blue-800">{session?.rol || "Sin rol"}</Badge>
                   </div>
                   <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
                     <h4 className="text-sm font-semibold text-slate-900">Correo Institucional</h4>
@@ -1189,7 +1294,7 @@ export default function TeacherDashboardPage() {
               </Card>
             </div>
 
-            {/* Validation Dialog Modal (single-file only) */}
+            {/* Validation Dialog Modal */}
             <Dialog
               open={overallValidating || validationResult !== null}
               onOpenChange={(open) => {
@@ -1202,30 +1307,72 @@ export default function TeacherDashboardPage() {
                 }
               }}
             >
-              <DialogContent className="sm:max-w-lg" showCloseButton={!overallValidating}>
-                <DialogTitle className="sr-only">{'Validación de documento'}</DialogTitle>
-                {/* Loading state */}
+              <DialogContent
+                className="sm:max-w-lg"
+                showCloseButton={!overallValidating}
+                onInteractOutside={(e) => {
+                  if (overallValidating) e.preventDefault()
+                }}
+              >
+                <DialogTitle className="sr-only">Validación de documento</DialogTitle>
+
+                {/* Loading state with progress bar */}
                 {overallValidating && (
-                  <div className="flex flex-col items-center gap-4 py-8">
-                    <div className="h-12 w-12 animate-spin rounded-full border-4 border-sky-400 border-t-transparent" />
-                    <p className="text-lg font-semibold text-slate-900">Validando documentos...</p>
-                    <p className="text-sm text-slate-500">
-                      {fileEntries.filter(e => e.status === 'validating').length > 0
-                        ? `Procesando "${fileEntries.find(e => e.status === 'validating')?.name}"`
-                        : 'Preparando...'}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {fileEntries.filter(e => e.status === 'approved').length} aprobado{fileEntries.filter(e => e.status === 'approved').length !== 1 ? 's' : ''},
-                      {' '}{fileEntries.filter(e => e.status === 'rejected').length} rechazado{fileEntries.filter(e => e.status === 'rejected').length !== 1 ? 's' : ''},
-                      {' '}{fileEntries.filter(e => e.status === 'pending').length} pendiente{fileEntries.filter(e => e.status === 'pending').length !== 1 ? 's' : ''}
-                    </p>
+                  <div className="flex flex-col items-center gap-5 py-6">
+                    <div className="relative">
+                      <div className="h-16 w-16 animate-spin rounded-full border-4 border-sky-400 border-t-transparent" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Upload className="h-6 w-6 text-sky-600" />
+                      </div>
+                    </div>
+
+                    <div className="w-full text-center space-y-2">
+                      <p className="text-lg font-semibold text-slate-900">Validando documento</p>
+                      <p className="text-sm text-slate-500 truncate max-w-xs mx-auto">
+                        {validationProgress.currentFile || 'Preparando...'}
+                      </p>
+                    </div>
+
+                    {/* Progress bar */}
+                    <div className="w-full space-y-2">
+                      <div className="flex justify-between text-xs text-slate-500">
+                        <span>Progreso</span>
+                        <span className="font-medium">{validationProgress.current} de {validationProgress.total}</span>
+                      </div>
+                      <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-sky-500 to-blue-600 rounded-full transition-all duration-500 ease-out"
+                          style={{ width: `${validationProgress.total > 0 ? (validationProgress.current / validationProgress.total) * 100 : 0}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Status counters */}
+                    <div className="flex gap-4 text-xs">
+                      {fileEntries.filter(e => e.status === 'approved').length > 0 && (
+                        <span className="flex items-center gap-1 text-emerald-600">
+                          <Check className="h-3.5 w-3.5" /> {fileEntries.filter(e => e.status === 'approved').length} aprobado{fileEntries.filter(e => e.status === 'approved').length !== 1 ? 's' : ''}
+                        </span>
+                      )}
+                      {fileEntries.filter(e => e.status === 'rejected').length > 0 && (
+                        <span className="flex items-center gap-1 text-red-600">
+                          <X className="h-3.5 w-3.5" /> {fileEntries.filter(e => e.status === 'rejected').length} rechazado{fileEntries.filter(e => e.status === 'rejected').length !== 1 ? 's' : ''}
+                        </span>
+                      )}
+                      {fileEntries.filter(e => e.status === 'pending').length > 0 && (
+                        <span className="flex items-center gap-1 text-slate-400">
+                          <Clock className="h-3.5 w-3.5" /> {fileEntries.filter(e => e.status === 'pending').length} pendiente{fileEntries.filter(e => e.status === 'pending').length !== 1 ? 's' : ''}
+                        </span>
+                      )}
+                    </div>
+
                     <Button
                       onClick={handleCancelAll}
                       variant="outline"
-                      className="mt-4 gap-2 text-red-600 border-red-300 hover:bg-red-50"
+                      className="mt-2 gap-2 text-red-600 border-red-300 hover:bg-red-50"
                     >
                       <X className="h-4 w-4" />
-                      Cancelar
+                      Cancelar validación
                     </Button>
                   </div>
                 )}
@@ -1303,12 +1450,12 @@ export default function TeacherDashboardPage() {
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600 mb-3 text-center">Elementos detectados</p>
                         <div className="flex flex-wrap justify-center gap-2">
-                            {Object.entries(validationResult.elementoStatus || {})
-                              .filter(([k]) => {
-                                if (k === 'sello' && validationResult.minSellos === 0) return false;
-                                if (k === 'firma' && validationResult.minFirmas === 0) return false;
-                                return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones';
-                              })
+                          {Object.entries(validationResult.elementoStatus || {})
+                            .filter(([k]) => {
+                              if (k === 'sello' && validationResult.minSellos === 0) return false;
+                              if (k === 'firma' && validationResult.minFirmas === 0) return false;
+                              return !k.startsWith('_') && !k.startsWith('min_') && k !== 'paginas_sin_logo' && !k.includes('Detectad') && !k.includes('detectad') && k !== 'tipo_pdf' && k !== 'fuente_size_12' && k !== 'espaciado_1_5' && k !== 'margenes_apa' && k !== 'logo_detectado' && k !== 'fecha_detectada' && k !== 'javacom_detectado' && k !== 'firmas_zones';
+                            })
                             .map(([el, found]) => (
                               <span
                                 key={el}
@@ -1318,10 +1465,7 @@ export default function TeacherDashboardPage() {
                                     : 'bg-red-50 text-red-700 ring-1 ring-red-200'
                                 }`}
                               >
-                                {found
-                                  ? <Check className="h-3 w-3" />
-                                  : <X className="h-3 w-3" />
-                                }
+                                {found ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
                                 {el}
                               </span>
                             ))}
@@ -1349,7 +1493,7 @@ export default function TeacherDashboardPage() {
                           <Button
                             onClick={() => {
                               setValidationResult(null)
-                              router.push("/dashboard") // 🔥 Reemplaza el setCurrentTab por esta redirección
+                              router.push("/dashboard")
                             }}
                             className="bg-emerald-600 hover:bg-emerald-700 gap-2"
                           >
@@ -1359,16 +1503,131 @@ export default function TeacherDashboardPage() {
                         )}
                         <Button
                           variant="outline"
-                          onClick={() => {
-                            setValidationResult(null)
-                          }}
+                          onClick={() => setValidationResult(null)}
                         >
-                          {validationResult.estado === "APROBADO" ? "Cerrar" : "Cerrar"}
+                          Cerrar
                         </Button>
                       </div>
                     </div>
                   </>
                 )}
+              </DialogContent>
+            </Dialog>
+
+            {/* Cancel Confirmation Dialog */}
+            <Dialog open={cancelConfirmOpen} onOpenChange={setCancelConfirmOpen}>
+              <DialogContent className="sm:max-w-md" onInteractOutside={(e) => e.preventDefault()}>
+                <DialogTitle>Cancelar validación</DialogTitle>
+                <DialogDescription>
+                  ¿Estás seguro de que deseas cancelar la validación en curso? Los documentos que no se hayan procesado quedarán pendientes.
+                </DialogDescription>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setCancelConfirmOpen(false)}>
+                    No, continuar
+                  </Button>
+                  <Button variant="destructive" onClick={confirmCancel}>
+                    Sí, cancelar
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
+            {/* Multi-file Summary Dialog */}
+            <Dialog open={validationSummary.open} onOpenChange={(open) => setValidationSummary(prev => ({ ...prev, open }))}>
+              <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
+                <DialogTitle>Resumen de validación</DialogTitle>
+
+                <div className="flex flex-col items-center gap-4 py-2">
+                  <div className={`flex h-16 w-16 items-center justify-center rounded-full ${
+                    validationSummary.rejected === 0 && validationSummary.errors === 0
+                      ? 'bg-emerald-100'
+                      : 'bg-amber-100'
+                  }`}>
+                    {validationSummary.rejected === 0 && validationSummary.errors === 0 ? (
+                      <CheckCircle className="h-8 w-8 text-emerald-600" />
+                    ) : (
+                      <AlertTriangle className="h-8 w-8 text-amber-600" />
+                    )}
+                  </div>
+
+                  {/* Summary counts */}
+                  <div className="w-full grid grid-cols-3 gap-3">
+                    <div className="text-center p-3 rounded-lg bg-emerald-50 border border-emerald-100">
+                      <p className="text-2xl font-bold text-emerald-600">{validationSummary.approved}</p>
+                      <p className="text-xs text-emerald-700 mt-0.5">Aprobados</p>
+                    </div>
+                    <div className="text-center p-3 rounded-lg bg-red-50 border border-red-100">
+                      <p className="text-2xl font-bold text-red-600">{validationSummary.rejected}</p>
+                      <p className="text-xs text-red-700 mt-0.5">Rechazados</p>
+                    </div>
+                    <div className="text-center p-3 rounded-lg bg-slate-50 border border-slate-100">
+                      <p className="text-2xl font-bold text-slate-600">{validationSummary.total}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Total</p>
+                    </div>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="h-full flex">
+                      {validationSummary.approved > 0 && (
+                        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${(validationSummary.approved / validationSummary.total) * 100}%` }} />
+                      )}
+                      {validationSummary.rejected > 0 && (
+                        <div className="h-full bg-red-500 transition-all" style={{ width: `${(validationSummary.rejected / validationSummary.total) * 100}%` }} />
+                      )}
+                      {validationSummary.errors > 0 && (
+                        <div className="h-full bg-amber-500 transition-all" style={{ width: `${(validationSummary.errors / validationSummary.total) * 100}%` }} />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Per-file details */}
+                  {validationSummary.files.length > 0 && (
+                    <div className="w-full space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Detalle por archivo</p>
+                      <div className="space-y-2 max-h-60 overflow-y-auto">
+                        {validationSummary.files.map((file, idx) => (
+                          <div key={idx} className={`flex items-start gap-3 p-3 rounded-lg border ${
+                            file.status === 'approved' ? 'bg-emerald-50/50 border-emerald-100' :
+                            file.status === 'rejected' ? 'bg-red-50/50 border-red-100' :
+                            'bg-amber-50/50 border-amber-100'
+                          }`}>
+                            <div className="mt-0.5 shrink-0">
+                              {file.status === 'approved' ? (
+                                <CheckCircle className="h-4 w-4 text-emerald-500" />
+                              ) : file.status === 'rejected' ? (
+                                <X className="h-4 w-4 text-red-500" />
+                              ) : (
+                                <AlertCircle className="h-4 w-4 text-amber-500" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium text-slate-900 truncate">{file.name}</p>
+                              {file.reason && (
+                                <p className={`text-xs mt-0.5 ${
+                                  file.status === 'approved' ? 'text-emerald-600' :
+                                  file.status === 'rejected' ? 'text-red-600' :
+                                  'text-amber-600'
+                                }`}>{file.reason}</p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setValidationSummary(prev => ({ ...prev, open: false }))}>
+                    Cerrar
+                  </Button>
+                  {validationSummary.approved > 0 && (
+                    <Button onClick={() => { setValidationSummary(prev => ({ ...prev, open: false })); router.push("/dashboard") }} className="bg-emerald-600 hover:bg-emerald-700 gap-2">
+                      Ver Repositorio <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  )}
+                </DialogFooter>
               </DialogContent>
             </Dialog>
           </>
@@ -1513,7 +1772,7 @@ export default function TeacherDashboardPage() {
                                   e.stopPropagation()
                                   const updated = validationHistory.filter((h) => h.id !== item.id)
                                   setValidationHistory(updated)
-                                  saveValidationHistory(updated)
+                                  saveValidationHistory(updated, getUserKey(session))
                                   if (expandedHistoryId === item.id) setExpandedHistoryId(null)
                                 }}
                                 className="inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 hover:underline ml-auto"
@@ -1534,231 +1793,309 @@ export default function TeacherDashboardPage() {
           </Card>
         )}
 
-        {/* REPOSITORIO - Árbol dinámico CAC */}
-        {currentTab === "repositorio" && (
-          <Card className="border-slate-200 bg-white shadow-sm">
-            <CardHeader>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <CardTitle>Repositorio Institucional</CardTitle>
-                  <CardDescription>Explorador de documentos por ejes y estándares CAC</CardDescription>
-                </div>
-                <Button variant="destructive" onClick={handleClearAllDocuments} className="shrink-0">
-                  Borrar todo
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                {/* Sidebar tree */}
-                <aside className="md:col-span-1 border rounded-lg p-4 bg-slate-50 max-h-[600px] overflow-y-auto">
-                  <div className="flex items-center gap-2 mb-4">
-                    <Folder className="h-5 w-5 text-slate-700" />
-                    <span className="font-semibold text-slate-900">Repositorio CAC</span>
-                  </div>
-                  <div className="space-y-1">
-                    {ejesCatalogo.map((eje) => {
-                      const docsInEje = repositoryDocs.filter((d) => {
-                        const tipo = String(d.tipo_documento || '')
-                        return eje.estandares.some(e => e.id === tipo) && (d.estado_validacion || d.estado) === 'aprobado'
-                      })
-                      const isSelected = selectedFolder === eje.eje_id
-                      return (
-                        <div key={eje.eje_id}>
-                          <button
-                            onClick={() => setSelectedFolder(eje.eje_id)}
-                            className={`w-full text-left py-2 px-3 rounded-lg text-sm flex items-center gap-2 transition-colors ${
-                              isSelected ? 'bg-white shadow-sm border font-semibold' : 'hover:bg-white/80'
-                            }`}
-                          >
-                            <Folder className={`h-4 w-4 ${ICON_COLOR_EJES[eje.eje_id] || 'text-slate-500'}`} />
-                            <span className="flex-1 truncate">{eje.eje_nombre}</span>
-                            <span className="text-xs text-slate-400">{docsInEje.length}</span>
-                          </button>
-                          {isSelected && (
-                            <div className="ml-5 mt-1 mb-2 space-y-0.5 border-l-2 border-slate-200 pl-3">
-                              {eje.estandares.map((est) => {
-                                const docsInEst = docsInEje.filter((d) => String(d.tipo_documento || '') === est.id)
-                                return (
-                                  <button
-                                    key={est.id}
-                                    onClick={() => setSelectedFolder(est.id)}
-                                    className={`w-full text-left py-1.5 px-2 rounded text-xs flex items-center gap-2 transition-colors ${
-                                      selectedFolder === est.id ? 'bg-slate-200 font-semibold' : 'hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    <FileText className="h-3 w-3 text-slate-500" />
-                                    <span className="flex-1 truncate">{est.nombre}</span>
-                                    <span className="text-xs text-slate-400">{docsInEst.length}</span>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </aside>
-
-                  {/* Main explorer pane */}
-                  <section className="md:col-span-3">
-                    {/* Breadcrumbs */}
-                    <div className="flex items-center gap-2 text-sm text-slate-600 mb-4 flex-wrap">
-                      <button onClick={() => setSelectedFolder('')} className="text-slate-500 hover:text-slate-700 transition-colors cursor-pointer">Repositorio CAC</button>
-                      {selectedFolder && (
-                        <><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                        {(() => {
-                          for (const eje of ejesCatalogo) {
-                            if (selectedFolder === eje.eje_id) return <span className="font-semibold">{eje.eje_nombre}</span>
-                            for (const est of eje.estandares) {
-                              if (selectedFolder === est.id) return (
-                                <><button onClick={() => setSelectedFolder(eje.eje_id)} className="font-medium hover:text-slate-800 transition-colors cursor-pointer">{eje.eje_nombre}</button><ChevronRight className="h-4 w-4 text-slate-400 shrink-0" /><span className="font-semibold">{est.nombre}</span></>
-                              )
-                            }
-                          }
-                          return <span className="font-semibold">Todos</span>
-                        })()}</>
-                      )}
-                    </div>
-
-                    {/* Content */}
-                    <div className="grid gap-3">
-                      {(() => {
-                        const noFolder = !selectedFolder
-                        const selectedEje = ejesCatalogo.find(e => e.eje_id === selectedFolder)
-
-                        // No folder selected
-                        if (noFolder) {
-                          return <div className="text-center py-12 text-slate-500">Selecciona un eje en el panel izquierdo</div>
-                        }
-
-                        // Selected folder is an EJE → show estándar folders
-                        if (selectedEje) {
-                          return (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                              {selectedEje.estandares.map((est) => {
-                                const count = repositoryDocs.filter((d) => {
-                                  const tipo = String(d.tipo_documento || '')
-                                  const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
-                                  return tipo === est.id && estado === 'aprobado'
-                                }).length
-                                return (
-                                  <button
-                                    key={est.id}
-                                    onClick={() => setSelectedFolder(est.id)}
-                                    className="border rounded-lg p-5 text-left hover:shadow-md hover:border-slate-300 transition-all bg-white"
-                                  >
-                                    <Folder className="h-10 w-10 text-slate-400 mb-3" />
-                                    <p className="font-medium text-sm text-slate-900">{est.nombre}</p>
-                                    <p className="text-xs text-slate-500 mt-1">{count} documento{count !== 1 ? 's' : ''}</p>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          )
-                        }
-
-                        // Selected folder is an ESTÁNDAR → show files
-                        const filtered = repositoryDocs.filter((d) => {
-                          const tipo = String(d.tipo_documento || '')
-                          const estado = (d.estado_validacion || d.estado || '').toString().toLowerCase()
-                          return tipo === selectedFolder && estado === 'aprobado'
-                        })
-
-                        if (filtered.length === 0) {
-                          return <div className="text-center py-12 text-slate-500">No hay documentos aprobados en este est\u00e1ndar</div>
-                        }
-
-                        const allIds = filtered.map((d) => d.id)
-
-                        return (
-                          <>
-                            {/* Selection toolbar */}
-                            <div className="flex items-center justify-between gap-4 mb-2">
-                              <div className="flex items-center gap-3">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 rounded border-slate-300"
-                                  checked={allIds.every((id) => selectedDocIds.has(id)) && selectedDocIds.size > 0}
-                                  onChange={() => toggleAllDocs(allIds)}
-                                />
-                                <span className="text-sm text-slate-600">
-                                  {selectedDocIds.size > 0
-                                    ? `${selectedDocIds.size} seleccionado${selectedDocIds.size !== 1 ? 's' : ''}`
-                                    : `${filtered.length} documento${filtered.length !== 1 ? 's' : ''}`}
-                                </span>
-                              </div>
-                              {selectedDocIds.size > 0 && (
-                                <Button
-                                  onClick={handleBulkDelete}
-                                  disabled={deletingDocs}
-                                  variant="destructive"
-                                  size="sm"
-                                  className="gap-2"
-                                >
-                                  {deletingDocs ? (
-                                    <><div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Eliminando...</>
-                                  ) : (
-                                    <><Trash2 className="h-4 w-4" /> Eliminar seleccionados ({selectedDocIds.size})</>
-                                  )}
-                                </Button>
-                              )}
-                            </div>
-
-                            {filtered.map((doc) => {
-                              const fileUrl = getFileUrl(doc)
-                              return (
-                              <div key={doc.id} className="flex items-center justify-between gap-4 border rounded p-3 hover:shadow-sm">
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    className="h-4 w-4 rounded border-slate-300 shrink-0"
-                                    checked={selectedDocIds.has(doc.id)}
-                                    onChange={() => toggleDocSelection(doc.id)}
-                                  />
-                                  <FileText className="h-6 w-6 text-slate-700 shrink-0" />
-                                  <div className="min-w-0">
-                                    <div className="text-sm font-medium text-slate-900 truncate">{getCleanDocumentName(doc)}</div>
-                                    <div className="text-xs text-slate-500">{new Date(doc.fecha_validacion || doc.fecha_subida).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-4 shrink-0">
-                                  <div className="text-xs text-slate-600">{doc.firmas_detectadas || 0}f / {doc.sellos_detectados || 0}s</div>
-                                  <Badge className={getStatusBadgeColor((doc.estado_validacion || 'pendiente').toUpperCase() as any)}>{(doc.estado_validacion || 'pendiente').toUpperCase()}</Badge>
-                                  {fileUrl && (
-                                    <a href={fileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 hover:underline">
-                                      <ExternalLink className="h-3.5 w-3.5" />
-                                      Ver
-                                    </a>
-                                  )}
-                                  <button
-                                    onClick={() => handleDeleteRepositoryDocument(doc.id)}
-                                    className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-800 hover:underline"
-                                    title="Eliminar del repositorio"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                              )
-                            })}
-                          </>
-                        )
-                      })()}
-                    </div>
-                  </section>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {currentTab === "calidad" && (
+        {currentTab === "calidad" && session?.permissions?.puede_dashboard_visual && (
           <div className="pt-4">
             <DashboardCalidadContent allowTeacher />
           </div>
         )}
+
+        {/* GESTION TAB */}
+        {currentTab === "gestion" && (
+          <div className="space-y-6">
+            {gestionError && (
+              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {gestionError}
+                <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setGestionError("")}>×</Button>
+              </div>
+            )}
+
+            <Card className="border-slate-200 bg-white shadow-sm">
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle>Usuarios del Sistema</CardTitle>
+                    <CardDescription>Administra usuarios, roles y permisos</CardDescription>
+                  </div>
+                  <Button onClick={() => setShowCreateUser(true)}>
+                    <Plus className="mr-2 h-4 w-4" />Nuevo Usuario
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {gestionLoading ? (
+                  <div className="flex items-center justify-center py-12 text-slate-500">
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />Cargando usuarios...
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Usuario</TableHead>
+                          <TableHead>Email</TableHead>
+                          <TableHead>Rol</TableHead>
+                          <TableHead>Estado</TableHead>
+                          <TableHead>Permisos</TableHead>
+                          <TableHead className="text-right">Acciones</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {gestionUsers.length === 0 ? (
+                          <TableRow><TableCell colSpan={6} className="py-8 text-center text-slate-500">No hay usuarios registrados</TableCell></TableRow>
+                        ) : (
+                          gestionUsers.map((u) => (
+                            <TableRow key={u.id} className={!u.is_active ? "opacity-50" : ""}>
+                              <TableCell>
+                                <div className="flex items-center gap-3">
+                                  <Avatar><AvatarFallback>{getInitials(u.nombre_completo)}</AvatarFallback></Avatar>
+                                  <div className="min-w-0">
+                                    <div className="font-medium truncate">{u.nombre_completo}</div>
+                                    {u.cedula && <div className="text-xs text-muted-foreground">CI: {u.cedula}</div>}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-sm">{u.email}</TableCell>
+                              <TableCell><Badge className={ROL_BADGE_COLORS[u.rol]}>{ROL_LABELS[u.rol]}</Badge></TableCell>
+                              <TableCell><Badge variant={u.is_active ? "default" : "destructive"}>{u.is_active ? "Activo" : "Inactivo"}</Badge></TableCell>
+                              <TableCell>
+                                <div className="flex flex-wrap gap-1">
+                                  {u.puede_validar && <Badge variant="outline" className="text-xs">Validar</Badge>}
+                                  {u.puede_repositorio && <Badge variant="outline" className="text-xs">Repositorio</Badge>}
+                                  {u.puede_dashboard_visual && <Badge variant="outline" className="text-xs">Dashboard</Badge>}
+                                  {u.puede_gestionar_usuarios && <Badge variant="outline" className="text-xs">Gestión</Badge>}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex justify-end gap-1">
+                                  <Button variant="ghost" size="sm" onClick={() => openEditGestionUser(u)} title="Editar"><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="sm" onClick={() => handleToggleGestionUser(u)} title={u.is_active ? "Desactivar" : "Activar"}>
+                                    {u.is_active ? <UserX className="h-4 w-4 text-red-500" /> : <UserCheck className="h-4 w-4 text-green-500" />}
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                       </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {session?.rol === "administrador" && (
+            <Card className="border-slate-200 bg-white shadow-sm">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <HardDrive className="h-5 w-5 text-slate-500" />
+                  <CardTitle>Configuración de Almacenamiento</CardTitle>
+                </div>
+                <CardDescription>Ruta donde se almacenan los documentos aprobados del repositorio</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {configLoading ? (
+                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Cargando configuración...
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div>
+                      <Label className="text-sm font-medium text-slate-700">Ruta de almacenamiento</Label>
+                      <Input
+                        value={storagePath}
+                        onChange={(e) => setStoragePath(e.target.value)}
+                        placeholder="media/repositorio"
+                        className="mt-1.5 font-mono text-sm"
+                      />
+                      <p className="text-xs text-slate-400 mt-1.5">
+                        Puede usar una ruta local absoluta o relativa al proyecto. Ej: <code className="bg-slate-100 px-1 rounded">/mnt/nas/compartido</code> o <code className="bg-slate-100 px-1 rounded">C:\Repositorio</code>
+                      </p>
+                    </div>
+                    {configMessage && (
+                      <div className={`text-sm px-3 py-2 rounded-lg ${
+                        configMessage.type === "success" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-red-50 text-red-700 border border-red-200"
+                      }`}>
+                        {configMessage.text}
+                      </div>
+                    )}
+                    <Button onClick={handleSaveConfig} disabled={configSaving || !storagePath.trim()} className="bg-slate-900 hover:bg-slate-800 gap-2">
+                      {configSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                      {configSaving ? "Guardando..." : "Guardar configuración"}
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            )}
+
+          </div>
+        )}
       </main>
+
+    {/* Create User Dialog */}
+    <Dialog open={showCreateUser} onOpenChange={(v) => { setShowCreateUser(v); if (!v) setCreateUserResult(null) }}>
+      <DialogContent className="sm:max-w-lg">
+        {createUserResult ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Usuario Creado</DialogTitle>
+              <DialogDescription>Guarda esta contraseña temporal. El usuario deberá cambiarla en su primer ingreso.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 text-sm">
+              <div><span className="font-medium">Nombre:</span> {createUserResult.user.nombre_completo}</div>
+              <div><span className="font-medium">Email:</span> {createUserResult.user.email}</div>
+              <div><span className="font-medium">Rol:</span> {ROL_LABELS[createUserResult.user.rol]}</div>
+              <div className="rounded-lg bg-yellow-50 border border-yellow-200 p-3">
+                <span className="font-medium text-yellow-800">Contraseña temporal:</span>{" "}
+                <code className="text-yellow-900 font-mono">{createUserResult.password}</code>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button onClick={() => { setCreateUserResult(null); setShowCreateUser(false) }}>Cerrar</Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Nuevo Usuario</DialogTitle>
+              <DialogDescription>Completa los datos para crear un nuevo usuario.</DialogDescription>
+            </DialogHeader>
+            <div className="grid grid-cols-2 gap-3">
+              <div><Label>Nombre *</Label><Input value={createUserForm.nombres} onChange={(e) => setCreateUserForm({ ...createUserForm, nombres: e.target.value })} /></div>
+              <div><Label>Apellido *</Label><Input value={createUserForm.apellidos} onChange={(e) => setCreateUserForm({ ...createUserForm, apellidos: e.target.value })} /></div>
+              <div className="col-span-2"><Label>Correo Institucional *</Label><Input type="email" value={createUserForm.correo_institucional} onChange={(e) => setCreateUserForm({ ...createUserForm, correo_institucional: e.target.value })} /></div>
+              <div>
+                <Label>Rol *</Label>
+                <Select value={createUserForm.rol} onValueChange={(v) => setCreateUserForm({ ...createUserForm, rol: v as UserRole })}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="personal">Personal</SelectItem>
+                    <SelectItem value="asistente_calidad">Asistente de Calidad</SelectItem>
+                    <SelectItem value="administrador">Administrador</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div><Label>Cédula *</Label><Input value={createUserForm.cedula} onChange={(e) => setCreateUserForm({ ...createUserForm, cedula: e.target.value })} /></div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowCreateUser(false)}>Cancelar</Button>
+              <Button onClick={handleCreateGestionUser} disabled={createUserLoading || !createUserForm.nombres.trim() || !createUserForm.apellidos.trim() || !createUserForm.correo_institucional.trim()}>
+                {createUserLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Crear Usuario
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+
+    {/* Edit User Dialog */}
+    <Dialog open={!!editUser} onOpenChange={(v) => { if (!v) setEditUser(null) }}>
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Editar Usuario</DialogTitle>
+          <DialogDescription>Modifica los datos, rol y permisos de {editUser?.nombre_completo}</DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label>Nombres</Label><Input value={editUserForm.nombres} onChange={(e) => setEditUserForm({ ...editUserForm, nombres: e.target.value })} /></div>
+          <div><Label>Apellidos</Label><Input value={editUserForm.apellidos} onChange={(e) => setEditUserForm({ ...editUserForm, apellidos: e.target.value })} /></div>
+          <div className="col-span-2"><Label>Correo Institucional</Label><Input type="email" value={editUserForm.correo_institucional} onChange={(e) => setEditUserForm({ ...editUserForm, correo_institucional: e.target.value })} /></div>
+          <div>
+            <Label>Rol</Label>
+            <Select value={editUserForm.rol} onValueChange={(v) => setEditUserForm({ ...editUserForm, rol: v as UserRole })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="personal">Personal</SelectItem>
+                <SelectItem value="asistente_calidad">Asistente de Calidad</SelectItem>
+                <SelectItem value="administrador">Administrador</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div><Label>Cédula</Label><Input value={editUserForm.cedula} onChange={(e) => setEditUserForm({ ...editUserForm, cedula: e.target.value })} /></div>
+        </div>
+        <div className="mt-2 space-y-3">
+          <Label>Permisos</Label>
+          <div className="grid grid-cols-2 gap-2">
+            {([["puede_validar", "Puede Validar"], ["puede_repositorio", "Puede Repositorio"], ["puede_dashboard_visual", "Puede Dashboard Visual"], ["puede_gestionar_usuarios", "Puede Gestionar Usuarios"]] as const).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between rounded-lg border p-2">
+                <span className="text-sm">{label}</span>
+                <Switch checked={editUserForm[key]} onCheckedChange={(v) => setEditUserForm({ ...editUserForm, [key]: v })} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setEditUser(null)}>Cancelar</Button>
+          <Button onClick={handleEditGestionUser} disabled={!editUserForm.nombres.trim() || !editUserForm.apellidos.trim()}>
+            Guardar Cambios
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    {/* Change Password Dialog */}
+    <Dialog open={showChangePassword} onOpenChange={setShowChangePassword}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Cambiar Contraseña</DialogTitle>
+          <DialogDescription>Ingresa tu contraseña actual y la nueva contraseña.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div><Label>Contraseña actual</Label><Input type="password" value={changePasswordForm.current_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, current_password: e.target.value })} /></div>
+          <div><Label>Nueva contraseña</Label><Input type="password" value={changePasswordForm.new_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, new_password: e.target.value })} /></div>
+          <div><Label>Confirmar nueva contraseña</Label><Input type="password" value={changePasswordForm.confirm_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirm_password: e.target.value })} /></div>
+        </div>
+        {changePasswordError && <p className="text-sm text-red-600">{changePasswordError}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setShowChangePassword(false)}>Cancelar</Button>
+          <Button onClick={handleChangePassword} disabled={changePasswordLoading || !changePasswordForm.current_password || !changePasswordForm.new_password}>
+            {changePasswordLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Actualizar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    {/* Confirmation Modal */}
+    <Dialog open={confirmModal.open} onOpenChange={(v) => { if (!v && !confirmModal.loading) setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false }) }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            {confirmModal.variant === "danger" ? <AlertTriangle className="h-5 w-5 text-red-600" /> : confirmModal.variant === "warning" ? <AlertTriangle className="h-5 w-5 text-amber-600" /> : <AlertCircle className="h-5 w-5 text-blue-600" />}
+            {confirmModal.title}
+          </DialogTitle>
+          <DialogDescription>{confirmModal.message}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })} disabled={confirmModal.loading}>Cancelar</Button>
+          <Button
+            variant={confirmModal.variant === "danger" ? "destructive" : "default"}
+            disabled={confirmModal.loading}
+            onClick={() => confirmModal.onConfirm?.()}
+          >
+            {confirmModal.loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Confirmar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    {/* Feedback Modal (Success/Error) */}
+    <Dialog open={feedbackModal.open} onOpenChange={(v) => setFeedbackModal(prev => ({ ...prev, open: v }))}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            {feedbackModal.type === "success" ? <CheckCircle className="h-5 w-5 text-green-600" /> : <AlertTriangle className="h-5 w-5 text-red-600" />}
+            {feedbackModal.title}
+          </DialogTitle>
+          <DialogDescription>{feedbackModal.message}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={() => setFeedbackModal({ open: false, title: "", message: "", type: "success" })}>Aceptar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
     </main>
+    </ProtectedRoute>
   )
 }

@@ -1,316 +1,271 @@
-# 📄 Validador de Documentos ULEAM
+# Sistema de Validacion de Documentos - ULEAM
 
-Sistema de validación automática de documentos PDF para la Universidad Laica Eloy Alfaro de Manabí (ULEAM).
+Sistema institucional de validacion de calidad documental para la Universidad Laica Eloy Alfaro de Manabi (ULEAM). Valida documentos PDF contra estandares del Consejo de Aseguramiento de la Calidad (CAC) mediante analisis de OCR, procesamiento de imagenes y evaluacion heuristica de PDFs.
 
-**Detecta automáticamente si los documentos son digitales o escaneados, valida elementos requeridos y proporciona retroalimentación clara.**
+## Arquitectura
 
----
+El sistema opera bajo un modelo desacoplado frontend-backend comunicado via REST API:
 
-## 🏗️ Arquitectura del Proyecto
-
-### Frontend
-- **Next.js 16** (App Router) + TypeScript
-- **Tailwind CSS** + Shadcn/ui
-- **Validación de uploads** en cliente
-- **Iconos Lucide React**
-
-### Backend
-- **Django 4.2** + Django REST Framework
-- **SQLite/PostgreSQL** para base de datos
-- **Tesseract OCR 5.5.2** + pdf2image para procesamiento
-- **Python 3.9+**
-
----
-
-## ⚙️ Prerequisitos del Sistema
-
-### Windows
-
-#### 1. Instalar Tesseract (OCR para escaneos)
-```powershell
-# Opción A: Con Chocolatey
-choco install tesseract
-
-# Opción B: Manual
-# 1. Descargar: https://github.com/UB-Mannheim/tesseract/wiki
-# 2. Instalar en: C:\Program Files\Tesseract-OCR
-# 3. Abrir PowerShell como admin y verificar:
-tesseract --version
+```
+[Usuario] --> [Frontend Next.js] --POST /api/documents/--> [Backend Django REST]
+                                                                  |
+                                                           [DocumentValidator]
+                                                                  |
+                                                    +-------------+-------------+
+                                                    |             |             |
+                                              [RapidOCR]   [OpenCV]      [PyMuPDF]
+                                            Extraccion     Deteccion    Extraccion
+                                            de texto       visual       de texto
+                                            (escaneado)    (firmas,     (digital)
+                                                          sellos,
+                                                          logos)
+                                                                  |
+                                                     [resultado: aprobado/rechazado]
+                                                                  |
+                                                   [Frontend] <-- JSON con detalles
 ```
 
-#### 3. Instalar Poppler (para procesar PDFs)
-```powershell
-# Opción A: Con Chocolatey
-choco install poppler
+**Backend:** API REST con Django 5+ y Django REST Framework. Motor de validacion basado en OCR (RapidOCR), deteccion visual (OpenCV) y analisis de PDF (PyMuPDF).
 
-# Opción B: Manual
-# 1. Descargar: https://github.com/oschwartz10612/poppler-windows/releases
-# 2. Extraer en: C:\Program Files\poppler
-# 3. Verificar:
-pdftoppm --version
-```
+**Frontend:** Aplicacion SPA construida con Next.js 16 (App Router), TypeScript, Tailwind CSS 4 y componentes shadcn/ui.
 
-#### 4. Verificar instalación
-```powershell
-# Ejecutar en PowerShell:
-tesseract --version
-pdftoppm --version
-```
+## Requisitos Previos
 
----
+- Python 3.10+
+- Node.js 18+ y npm
+- Sistema operativo: Linux, macOS o Windows
 
-### Linux (Ubuntu/Debian)
+## Instalacion del Backend
 
-#### 1. Actualizar sistema
 ```bash
-sudo apt update && sudo apt upgrade -y
-```
-
-#### 2. Instalar Tesseract (OCR)
-```bash
-# Instalar Tesseract + idioma español
-sudo apt install -y tesseract-ocr tesseract-ocr-spa
-
-# Verificar:
-tesseract --version
-```
-
-#### 3. Instalar Poppler (PDFs)
-```bash
-# Instalar Poppler
-sudo apt install -y poppler-utils
-
-# Verificar:
-pdftoppm --version
-```
-
----
-
-## 📦 Instalación del Proyecto
-
-### 1 Configurar Backend (Django)
-
-#### Windows (PowerShell)
-
-```powershell
-# 1. Navegar a backend
 cd backend
 
-# 2. Crear entorno virtual
+# Crear y activar entorno virtual
 python -m venv venv
-.\venv\Scripts\Activate
+source venv/bin/activate
 
-# 3. Instalar dependencias
+# Instalar dependencias
 pip install -r requirements.txt
 
-# Poppler y Tesseract deben estar instalados previamente.
-# Sigue la sección "⚙️ Prerequisitos del Sistema" de este README
-# para instalar y configurar ambos en Windows antes de continuar.
-
-# 4. Crear archivo .env (IMPORTANTE)
-# Crear archivo: backend\.env
-```
-
-**Contenido de `backend\.env`:**
-```env
-# para PostgreSQL Neon:
-
-# Seguridad
-DEBUG=True
-DJANGO_SECRET_KEY='sk_9f3a7c1e-4b8d2a6f-91c5e0b3-7d4a2f9c-8e1b6d3a5c0f2e7a'
-```
-
-```powershell
-# 5. Aplicar migraciones
+# Aplicar migraciones
 python manage.py migrate
 
-# 6. Cargar plantillas (IMPORTANTE)
-python manage.py shell -c "from documents.fixtures import load_templates; load_templates()"
-
-# 7. Iniciar servidor
-python manage.py runserver 0.0.0.0:8000
-```
-
-✅ **Backend disponible en:** `http://localhost:8000/api`
-
----
-
-### 3️⃣ Configurar Frontend (Next.js)
-
-#### Windows (PowerShell)
-
-```powershell
-# 1. Abrir nueva ventana de PowerShell
-# 2. Navegar a frontend
-cd frontend
-
-# 3. Instalar dependencias
-npm install
-npm install @vercel/analytics
-npm install tailwindcss
-$DownloadUrl = 'https://github.com/UB-Mannheim/tesseract/wiki'; $TessPath = 'C:\Program Files\Tesseract-OCR\tessdata'; if (!(Test-Path $TessPath)) { mkdir -p $TessPath }; $SpaFile = "$TessPath\spa.traineddata"; if (!(Test-Path $SpaFile)) { Write-Host "Descargando spa.traineddata..."; Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/spa.traineddata" -OutFile $SpaFile -UseBasicParsing; Write-Host "✓ Archivo descargado" } else { Write-Host "✓ spa.traineddata ya existe" }
-
-# 4. Crear archivo .env
-"NEXT_PUBLIC_API_URL=http://localhost:8000/api"
-
-# 5. Iniciar servidor de desarrollo
-npm run dev
-```
-
-✅ **Frontend disponible en:** `http://localhost:3000`
-
----
-
-## 🎯 Uso del Sistema
-
-### Flujo de trabajo
-
-1. **Usuario sube un PDF** en `http://localhost:3000`
-2. **Backend detecta tipo** (digital o escaneado)
-3. **Sistema valida elementos** según plantilla
-4. **Resultado: APROBADO o RECHAZADO**
-5. **Usuario ve detalles** de qué falta (si fue rechazado)
-6. **Puede descargar** PDF para revisar
-
-### Plantillas disponibles
-
-1. **Calendario de Labores** (PAA-01-F-001)
-2. **Horario del Docente** (PAA-01-F-003)
-3. **Solicitud de Prácticas Preprofesionales** (PAP-01-F-006)
-
----
-
-## 🔍 Troubleshooting
-
-### Error: "tesseract not found"
-```powershell
-# Windows: Agregar a PATH
-# Sistema → Variables de entorno → Path
-# Agregar: C:\Program Files\Tesseract-OCR
-
-# Linux: Instalar
-sudo apt install tesseract-ocr
-```
-
-### Error: "pdf2image - pdftoppm not found"
-```powershell
-# Windows: Instalar Poppler
-choco install poppler
-
-# Linux:
-sudo apt install poppler-utils
-```
-
-### Error: "Database connection failed"
-```bash
-# Verificar que el backend esté corriendo
-python manage.py migrate
+# Ejecutar servidor de desarrollo
 python manage.py runserver
 ```
 
-### Error: "CORS blocked"
-- Verificar que `NEXT_PUBLIC_API_URL=http://localhost:8000/api` está en `.env.local`
-- Backend debe estar en puerto 8000
+El backend estara disponible en `http://localhost:8000`.
 
----
+### Dependencias del Backend
 
-## 📝 Comandos Útiles
+| Paquete | Proposito |
+|---|---|
+| Django | Framework web |
+| djangorestframework | API REST |
+| django-cors-headers | Habilitacion de CORS |
+| djangorestframework-simplejwt | Autenticacion JWT |
+| pillow | Procesamiento de imagenes |
+| numpy | Operaciones numericas |
+| rapidocr-onnxruntime | OCR basado en ONNX |
+| pdfplumber | Extraccion de texto de PDF |
+| PyMuPDF (fitz) | Analisis de PDF, conversion a imagenes, extraccion de texto digital |
+| opencv-python (cv2) | Deteccion visual (firmas, sellos, logos) |
 
-### Backend
+## Instalacion del Frontend
+
 ```bash
-# Migraciones
-python manage.py makemigrations
-python manage.py migrate
+cd frontend
 
-# Shell interactivo
-python manage.py shell
+# Instalar dependencias
+npm install
 
-# Cargar datos iniciales
-python manage.py shell -c "from documents.fixtures import load_templates; load_templates()"
-
-# Limpiar BD (dev only)
-python manage.py flush --noinput
+# Ejecutar servidor de desarrollo
+npm run dev
 ```
 
-### Frontend
-```bash
-# Build para producción
-npm run build
+El frontend estara disponible en `http://localhost:3000`.
 
-# Iniciar producción
-npm start
+### Comandos del Frontend
 
-# Linting
-npm run lint
+| Comando | Descripcion |
+|---|---|
+| `npm run dev` | Servidor de desarrollo con hot-reload |
+| `npm run build` | Build de produccion |
+| `npm start` | Servidor de produccion |
+
+### Configuracion del Frontend
+
+El archivo `frontend/.env` define la URL base de la API:
+
+```
+NEXT_PUBLIC_API_URL=http://localhost:8000/api
 ```
 
----
+Next.js proxea automaticamente las rutas `/api/*` hacia `http://localhost:8000/api/*` via rewrites configurados en `next.config.mjs`.
 
-## 📂 Estructura del Proyecto
+## Como Funciona el Sistema
+
+### Flujo de Validacion
+
+1. El usuario selecciona un estandar CAC (eje + estandar) desde el catalogo.
+2. Sube uno o mas archivos PDF (hasta 6 simultaneos).
+3. El backend recibe cada PDF y ejecuta el motor de validacion:
+   - Detecta si el PDF es digital o escaneado.
+   - Extrae texto: RapidOCR para escaneados, PyMuPDF para digitales.
+   - Convierte todas las paginas a imagenes con PyMuPDF.
+   - Ejecuta deteccion visual con OpenCV:
+     - **Firmas:** Analisis CLAHE + componentes conectados.
+     - **Sellos:** Transformada de Hough + analisis de color HSV.
+     - **Logo:** Template matching contra la imagen de referencia del logo ULEAM.
+     - **Fechas:** Expresiones regulares con patrones en espanol.
+   - Para PDFs digitales: verifica formato APA (margenes 72pt, tamano de fuente 12pt).
+   - Carga las reglas de validacion desde `cac_standards.json` para el estandar seleccionado.
+   - Verifica palabras clave con matching difuso (`difflib`).
+   - Detecta firmas digitales FirmaEC via marcadores de texto.
+4. Retorna un veredicto (`aprobado` o `rechazado`) con el estado de cada elemento verificado y los elementos faltantes.
+5. Si el documento es aprobado, se copia al repositorio institucional.
+
+### Autenticacion y Roles
+
+El sistema utiliza autenticacion JWT con tres roles y cuatro permisos granulares:
+
+**Roles:**
+
+| Rol | Descripcion |
+|---|---|
+| `administrador` | Acceso total, gestion de usuarios y configuracion |
+| `asistente_calidad` | Asistente de calidad, puede gestionar usuarios no administradores |
+| `personal` | Usuario basico, sin acceso al panel visual |
+
+**Permisos:**
+
+| Permiso | Funcionalidad |
+|---|---|
+| `puede_validar` | Modulo de validacion de documentos |
+| `puede_repositorio` | Repositorio institucional de documentos |
+| `puede_dashboard_visual` | Dashboard visual con graficos de calidad |
+| `puede_gestionar_usuarios` | Panel de gestion de usuarios |
+
+### Estandares CAC
+
+El sistema valida documentos contra 33+ tipos de documento organizados en 5 ejes:
+
+1. **Curriculo:** Perfil de Egreso, Proyecto Curricular, Malla Curricular, Syllabus, Plan Formativo, Programa Analitico, Guia Practica.
+2. **Docencia:** Afinidad Docente, Evaluacion, Tutorias, Investigacion, Vinculacion, Prácticas, Funciones, etc.
+3. **Investigacion:** Proyectos de investigacion.
+4. **Vinculacion con la Sociedad:** Proyectos de vinculacion.
+5. **Funciones:** Documentos administrativos.
+
+Cada estandar define: palabras clave requeridas, requisitos visuales (firmas minimas, sellos minimos, logo obligatorio, fecha obligatoria), umbral minimo de elementos y elementos criticos.
+
+### Estructura del Repositorio
 
 ```
 Validador-uleam-docs/
-├── backend/
-│   ├── documents/
-│   │   ├── models.py         # Modelos: Document, FormatTemplate
-│   │   ├── validators.py     # Lógica de validación
-│   │   ├── views.py          # Endpoints API
-│   │   ├── serializers.py    # JSON serialization
-│   │   ├── fixtures.py       # Plantillas iniciales
-│   │   └── urls.py
-│   ├── config/
-│   │   ├── settings.py
-│   │   ├── urls.py
-│   │   └── wsgi.py
-│   ├── media/documentos/     # PDFs subidos
-│   ├── manage.py
-│   ├── requirements.txt
-│   └── .env                  # Variables de entorno (crear)
-│
-├── frontend/
-│   ├── app/                  # Next.js App Router
-│   ├── components/
-│   │   ├── documents-table.tsx
-│   │   ├── upload-form.tsx
-│   │   └── ui/               # Shadcn components
-│   ├── lib/
-│   │   ├── api.ts            # API client
-│   │   └── types.ts          # TypeScript types
-│   ├── styles/               # Tailwind
-│   ├── package.json
-│   ├── next.config.mjs
-│   ├── tsconfig.json
-│   └── .env.local            # Variables de entorno (crear)
-│
-└── README.md
+|-- backend/                    API REST Django
+|   |-- config/                 Configuracion del proyecto Django
+|   |-- documents/              Aplicacion principal (modelos, vistas, serializadores)
+|   |-- validators/             Motor de validacion desacoplado
+|   |-- static/logos/           Logo ULEAM de referencia para template matching
+|   |-- media/documentos/       Archivos PDF subidos y validados
+|
+|-- frontend/                   Aplicacion Next.js
+|   |-- app/                    Paginas (App Router)
+|   |   |-- page.tsx            Login
+|   |   |-- main/page.tsx       Panel principal de validacion
+|   |   |-- dashboard/page.tsx  Explorador del repositorio institucional
+|   |   |-- dashboard-gestion/  Gestion de usuarios
+|   |   |-- institucional/      Validacion institucional manual
+|   |-- components/             Componentes React reutilizables
+|   |-- lib/                    Cliente API, tipos TypeScript, utilidades
+|   |-- hooks/                  Custom hooks de React
+|
+|-- silabos prueba/             Archivos PDF de prueba para validacion
 ```
 
----
+## Prueba con Archivos de Silabos
 
-## 🔐 Seguridad (Importante para Producción)
+La carpeta `silabos prueba/` contiene 10 documentos PDF de prueba (silabos) que permiten evaluar el motor de validacion. Los archivos incluyen variantes con y sin firma, con y sin logo, y documentos escaneados vs digitales.
 
-Antes de desplegar:
+### Archivos de Prueba
 
-1. **Cambiar DEBUG a False** en `.env`
-2. **Generar SECRET_KEY** aleatorio
-3. **Configurar ALLOWED_HOSTS** correctamente
-4. **Usar HTTPS** en producción
-5. **Configurar CORS** para dominios específicos
-6. **Usar PostgreSQL** en producción (no SQLite)
+| Archivo | Tipo |
+|---|---|
+| `PAA-03-F-003 -AGRICULTURA_PRECISION_2026-1-signed.pdf` | Firmado |
+| `PAA-03-F-003 -AGRICULTURA_PRECISION_2026-1.pdf` | Sin firma |
+| `PAA-03-F-003 - SIGS_2026-1-signed.pdf` | Firmado |
+| `PAA-03-F-003 - SIGS_2026-1.pdf` | Sin firma |
+| `PAA-03-F-003 - MATEMATICA_AGRON_2026-1-signed.pdf` | Firmado |
+| `PAA-03-F-003 - MATEMATICA_AGRON_2026-1.pdf` | Sin firma |
+| `PAA-03-F-003 - ECONOMIA_AGROP_2026-1-sinlogo.pdf` | Sin logo |
+| `PAA-03-F-003 - ECONOMIA_AGROP_2026-1-signed-sinlogo.pdf` | Firmado, sin logo |
+| `PAA-03-F-003 - ECONOMIA_AGROP_2026-1-signed.pdf` | Firmado |
+| `PAA-03-F-003 - ECONOMIA_AGROP_2026-1.pdf` | Sin firma |
 
----
+### Pasos para Probar el Validador
 
-## 📞 Soporte
+1. Iniciar el backend:
+   ```bash
+   cd backend
+   source venv/bin/activate
+   python manage.py runserver
+   ```
 
-Si encuentras problemas:
+2. En otra terminal, iniciar el frontend:
+   ```bash
+   cd frontend
+   npm run dev
+   ```
 
-1. Verifica que Python 3.9+, Node.js 18+ y Tesseract estén instalados
-2. Comprueba que los puertos 8000 y 3000 están disponibles
-3. Revisa los logs en ambas terminales
-4. Asegúrate de que `.env` y `.env.local` están configurados
+3. Abrir `http://localhost:3000` en el navegador.
 
----
+4. Iniciar sesion con las credenciales configuradas.
 
-## 📄 Licencia
+5. En el panel principal (`/main`), seleccionar el estandar **Syllabus** dentro del eje **Curriculo**.
 
-Este proyecto es de código cerrado para ULEAM.
+6. Arrastrar y soltar uno o mas archivos PDF de la carpeta `silabos prueba/` en la zona de carga, o usar el selector de archivos.
+
+7. Observar el progreso de validacion en tiempo real. Cada archivo mostrara su estado: pendiente, validando, aprobado o rechazado.
+
+8. Al finalizar, revisar los detalles de cada documento:
+   - Firmas detectadas vs. minimas requeridas.
+   - Sellos detectados vs. minimos requeridos.
+   - Presencia del logo institucional.
+   - Fecha detectada.
+   - Palabras clave encontradas vs. requeridas.
+   - Formato APA (para PDFs digitales).
+
+9. Los documentos aprobados pueden guardarse en el repositorio institucional desde la pestana de repositorio.
+
+### Estrategia de Prueba Sugerida
+
+- **Comparar firmados vs. sin firma:** Subir un par (ej. `SIGS_2026-1-signed.pdf` y `SIGS_2026-1.pdf`) y verificar que el firmado sea aprobado y el sin firma sea rechazado.
+- **Comparar con logo vs. sin logo:** Subir `ECONOMIA_AGROP_2026-1-signed.pdf` y `ECONOMIA_AGROP_2026-1-signed-sinlogo.pdf` para verificar la deteccion del logo.
+- **Validar multiples archivos simultaneamente:** Subir todos los archivos de un mismo par para probar la validacion en lote.
+
+## Endpoints de la API
+
+| Metodo | Ruta | Descripcion |
+|---|---|---|
+| POST | `/api/auth/register/` | Registrar usuario |
+| POST | `/api/auth/login/` | Iniciar sesion (retorna JWT) |
+| POST | `/api/auth/refresh/` | Refrescar token JWT |
+| POST | `/api/auth/change-password/` | Cambiar contrasena |
+| POST | `/api/auth/resend-password/` | Reenviar contrasena temporal por email |
+| GET/POST | `/api/users/` | Listar / crear usuarios (admin) |
+| GET/PATCH/DELETE | `/api/users/<id>/` | Obtener / actualizar / desactivar usuario |
+| POST | `/api/users/<id>/activate/` | Reactivar usuario |
+| GET/POST/DELETE | `/api/documents/` | Listar / subir+validar / eliminar documentos |
+| DELETE | `/api/documents/clear_history/` | Limpiar historial de documentos |
+| POST | `/api/validate-document/` | Validacion desacoplada (sin OCR) |
+| GET | `/api/templates/<nombre>/` | Servir plantillas HTML |
+| POST | `/api/repository/save/` | Guardar documento en repositorio |
+| GET | `/api/repository/list/` | Listar documentos del repositorio |
+| DELETE | `/api/repository/delete/<id>/` | Eliminar del repositorio |
+| GET | `/api/repository/file/<id>/` | Descargar archivo del repositorio |
+| GET | `/api/standards/` | Catalogo de estandares CAC |
+| GET/PUT | `/api/config/storage/` | Configuracion de ruta de almacenamiento |
+
+## Base de Datos
+
+El sistema utiliza PostgreSQL via Neon (en produccion) con fallback a SQLite en desarrollo. La conexion se configura mediante la variable de entorno `DATABASE_URL` en `backend/.env`.

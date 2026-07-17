@@ -13,7 +13,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, TIPO_DOCUMENTO_CHOICES
+from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, SiteConfig
 from .serializers import (
     DocumentValidationRequestSerializer,
     DocumentValidationResponseSerializer,
@@ -189,7 +189,6 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 except Exception:
                     pass
                 std_visual = std_rules.get('visual', {})
-                firmas_zones = element_status.get('firmas_zones', 0) if isinstance(element_status, dict) else 0
                 min_firmas_required = std_visual.get('min_firmas', 0)
                 min_sellos_required = std_visual.get('min_sellos', 0)
 
@@ -278,13 +277,17 @@ class DocumentViewSet(viewsets.ModelViewSet):
                         logo = bool(elem.get('logo_detectado', elem.get('logo', False))) if isinstance(elem, dict) else False
                         fecha = bool(elem.get('fecha_detectada', elem.get('fecha', False))) if isinstance(elem, dict) else False
 
-                        # --- LÓGICA DE ONEDRIVE REAL INYECTADA AQUÍ ---
+                        # --- LÓGICA DE ALMACENAMEN configurada ---
                         partes = tipo_doc.split('_', 1)
                         eje_carpeta = partes[0]
                         estandar_carpeta = partes[1] if len(partes) > 1 else 'general'
 
-                        # Ruta base: backend/media/repositorio/eje/estandar/
-                        carpeta_destino = os.path.join(settings.MEDIA_ROOT, 'repositorio', eje_carpeta, estandar_carpeta)
+                        # Ruta configurable desde SiteConfig
+                        config = SiteConfig.get_config()
+                        base_storage = config.storage_path
+                        if not os.path.isabs(base_storage):
+                            base_storage = os.path.join(settings.BASE_DIR, base_storage)
+                        carpeta_destino = os.path.join(base_storage, eje_carpeta, estandar_carpeta)
 
                         if not os.path.exists(carpeta_destino):
                             os.makedirs(carpeta_destino, exist_ok=True)
@@ -296,7 +299,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
                         if os.path.exists(document.archivo.path):
                             shutil.copy(document.archivo.path, ruta_final_pc)
 
-                        url_relativa_repositorio = os.path.join('repositorio', eje_carpeta, estandar_carpeta, nombre_limpio_archivo).replace('\\', '/')
+                        # Ruta relativa al storage_path configurado (portable)
+                        url_relativa_repositorio = os.path.join(eje_carpeta, estandar_carpeta, nombre_limpio_archivo).replace('\\', '/')
                         # ----------------------------------------------
 
                         DocumentRepository.objects.create(
@@ -456,3 +460,76 @@ class StandardsListView(APIView):
                 ],
             })
         return Response({'ejes': data})
+
+
+class RepositoryFileServeView(APIView):
+    """Sirve archivos del repositorio desde la ruta configurada en SiteConfig."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, document_id):
+        try:
+            doc = DocumentRepository.objects.filter(id=document_id, usuario=request.user).first()
+            if not doc:
+                return Response({'detail': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+            if not doc.archivo_url:
+                return Response({'detail': 'Archivo no disponible'}, status=status.HTTP_404_NOT_FOUND)
+
+            config = SiteConfig.get_config()
+            base_storage = config.storage_path
+            if not os.path.isabs(base_storage):
+                base_storage = os.path.join(settings.BASE_DIR, base_storage)
+
+            file_path = os.path.join(base_storage, doc.archivo_url)
+            if not os.path.exists(file_path):
+                return Response({'detail': 'Archivo no encontrado en disco'}, status=status.HTTP_404_NOT_FOUND)
+
+            import mimetypes
+            content_type, _ = mimetypes.guess_type(file_path)
+            if not content_type:
+                content_type = 'application/octet-stream'
+
+            from django.http import FileResponse
+            response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+            response['Content-Disposition'] = f'inline; filename="{doc.nombre_documento}"'
+            return response
+        except Exception as exc:
+            logger.exception('Error sirviendo archivo del repositorio: %s', str(exc))
+            return Response({'detail': 'Error al servir archivo'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class SiteConfigView(APIView):
+    """GET/PUT de la configuración de almacenamiento (solo admin)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def _is_admin(self, request):
+        perfil = getattr(request.user, 'perfil_uleam', None)
+        return perfil and perfil.rol_institucional == 'administrador'
+
+    def get(self, request):
+        if not self._is_admin(request):
+            return Response({'detail': 'No autorizado'}, status=status.HTTP_403_FORBIDDEN)
+        config = SiteConfig.get_config()
+        return Response({
+            'storage_path': config.storage_path,
+            'updated_at': config.updated_at,
+            'updated_by': config.updated_by.username if config.updated_by else None,
+        })
+
+    def put(self, request):
+        if not self._is_admin(request):
+            return Response({'detail': 'No autorizado'}, status=status.HTTP_403_FORBIDDEN)
+        storage_path = request.data.get('storage_path', '').strip()
+        if not storage_path:
+            return Response({'detail': 'storage_path es requerido'}, status=status.HTTP_400_BAD_REQUEST)
+        config = SiteConfig.get_config()
+        config.storage_path = storage_path
+        config.updated_by = request.user
+        config.save()
+        return Response({
+            'storage_path': config.storage_path,
+            'updated_at': config.updated_at,
+            'updated_by': config.updated_by.username if config.updated_by else None,
+        })

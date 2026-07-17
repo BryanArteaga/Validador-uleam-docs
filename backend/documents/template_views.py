@@ -37,9 +37,7 @@ class TemplateRenderView(APIView):
                 'nombre_completo': perfil.nombre_completo if perfil else f'{user.first_name} {user.last_name}'.strip() or user.username,
                 'cedula': perfil.cedula if perfil else '',
                 'email_institucional': user.email,
-                'carrera': perfil.carrera if perfil else '',
                 'facultad': perfil.facultad if perfil else '',
-                'celular': perfil.celular if perfil else '',
                 'correo_personal': perfil.correo_personal if perfil else '',
                 'fecha_generacion': fecha_generacion,
             }

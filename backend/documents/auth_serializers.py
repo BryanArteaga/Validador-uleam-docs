@@ -2,82 +2,65 @@
 Serializers para autenticación ULEAM.
 """
 from datetime import timedelta
-import logging
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework import serializers
 
-logger = logging.getLogger(__name__)
-
 from .auth_utils import (
     construir_nombre_completo,
     crear_o_actualizar_perfil,
-    extraer_cedula_de_email,
-    generar_contrasena_temporal,
-    validar_correo_acceso,
-    validar_email_institucional,
+    generar_contrasena_desde_email,
+    validar_email_basico,
     validar_nombre_apellido,
+    normalizar_rol_institucional,
 )
-from .models import UserProfile
+from .models import UserProfile, ROL_CHOICES
 
 
 class RegistrationSerializer(serializers.Serializer):
     nombres = serializers.CharField(max_length=150)
     apellidos = serializers.CharField(max_length=150)
-    correo_institucional = serializers.CharField(max_length=255)
-    carrera = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    correo_institucional = serializers.EmailField(max_length=255)
+    rol = serializers.ChoiceField(choices=ROL_CHOICES, default='personal')
+    cedula = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
     def validate_nombres(self, value):
-        logger.info(f"Validando nombres: '{value}'")
         if not validar_nombre_apellido(value):
-            logger.warning(f"Validación de nombres falló para: '{value}'")
-            raise serializers.ValidationError('Los nombres son obligatorios.')
+            raise serializers.ValidationError('Los nombres son obligatorios y no deben contener números.')
         return value.strip()
 
     def validate_apellidos(self, value):
-        logger.info(f"Validando apellidos: '{value}'")
         if not validar_nombre_apellido(value):
-            logger.warning(f"Validación de apellidos falló para: '{value}'")
-            raise serializers.ValidationError('Los apellidos son obligatorios.')
+            raise serializers.ValidationError('Los apellidos son obligatorios y no deben contener números.')
         return value.strip()
 
     def validate_correo_institucional(self, value):
-        logger.info(f"Validando correo: '{value}'")
-        if not validar_email_institucional(value):
-            logger.warning(f"Email no tiene formato ULEAM: '{value}'")
-            raise serializers.ValidationError(
-                'El correo debe tener el formato e<numero_de_cedula>@live.uleam.edu.ec.'
-            )
-
-        cedula = extraer_cedula_de_email(value)
-        if cedula is None:
-            logger.warning(f"No se pudo extraer cédula de: '{value}'")
-            raise serializers.ValidationError('No se pudo extraer la cédula desde el correo institucional.')
-
-        # Verificar si el usuario ya existe
-        if User.objects.filter(username=value.strip().lower()).exists():
-            logger.warning(f"Usuario ya registrado: '{value}'")
+        email = value.strip().lower()
+        if not validar_email_basico(email):
+            raise serializers.ValidationError('El correo no tiene un formato válido.')
+        if User.objects.filter(username=email).exists():
             raise serializers.ValidationError('Este usuario ya está registrado.')
+        return email
 
-        logger.info(f"Correo validado exitosamente. Cédula: {cedula}")
-        return value.strip().lower()
+    def validate_rol(self, value):
+        return normalizar_rol_institucional(value)
 
     def create(self, validated_data):
-        correo_institucional = validated_data['correo_institucional']
+        correo = validated_data['correo_institucional']
         nombres = validated_data['nombres']
         apellidos = validated_data['apellidos']
-        carrera = validated_data.get('carrera', '')
+        rol = validated_data.get('rol', 'personal')
+        cedula = validated_data.get('cedula', '')
 
-        cedula = extraer_cedula_de_email(correo_institucional)
         nombre_completo = construir_nombre_completo(nombres, apellidos)
-        contrasena_temporal = generar_contrasena_temporal()
+        contrasena_default = generar_contrasena_desde_email(correo)
 
         usuario = User.objects.create_user(
-            username=correo_institucional,
-            email=correo_institucional,
-            password=contrasena_temporal,
+            username=correo,
+            email=correo,
+            password=contrasena_default,
             first_name=nombres.strip(),
             last_name=apellidos.strip(),
         )
@@ -85,20 +68,18 @@ class RegistrationSerializer(serializers.Serializer):
         perfil, _ = crear_o_actualizar_perfil(
             usuario=usuario,
             nombre_completo=nombre_completo,
-            carrera=carrera,
-            rol_institucional='estudiante',
+            rol_institucional=rol,
+            cedula=cedula if cedula else None,
         )
 
         perfil.must_change_password = True
         perfil.temp_password_expires_at = timezone.now() + timedelta(hours=24)
-        perfil.password_changed_at = None
-        perfil.save(update_fields=['must_change_password', 'temp_password_expires_at', 'password_changed_at', 'fecha_actualizacion'])
+        perfil.save(update_fields=['must_change_password', 'temp_password_expires_at', 'fecha_actualizacion'])
 
         return {
             'usuario': usuario,
             'perfil': perfil,
-            'cedula': cedula,
-            'contrasena_temporal': contrasena_temporal,
+            'contrasena_default': contrasena_default,
         }
 
 
@@ -107,11 +88,6 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
     def validate_correo_institucional(self, value):
-        if not validar_correo_acceso(value):
-            raise serializers.ValidationError(
-                'El correo debe ser institucional ULEAM: e<cedula>@live.uleam.edu.ec o nombre.apellido@uleam.edu.ec.'
-            )
-
         return value.strip().lower()
 
     def validate(self, attrs):
@@ -122,9 +98,14 @@ class LoginSerializer(serializers.Serializer):
         if not usuario:
             if not User.objects.filter(username=correo_institucional).exists():
                 raise serializers.ValidationError({
-                    'correo_institucional': 'Usuario no registrado. Debe registrarse primero.'
+                    'correo_institucional': 'Usuario no registrado.'
                 })
             raise serializers.ValidationError({'password': 'Credenciales inválidas.'})
+
+        if not usuario.is_active:
+            raise serializers.ValidationError({
+                'correo_institucional': 'Esta cuenta está desactivada. Contacte al administrador.'
+            })
 
         try:
             perfil = usuario.perfil_uleam

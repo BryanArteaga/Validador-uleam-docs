@@ -21,9 +21,9 @@ class DocumentSerializer(serializers.ModelSerializer):
         model = Document
         fields = [
             'id', 'usuario', 'usuario_nombre', 'archivo', 'archivo_url', 'estado', 'plantilla', 
-            'plantilla_nombre', 'plantilla_template', 'tiempo_validacion', 
+            'plantilla_nombre', 'plantilla_template',
             'razon_rechazo', 'diferencias', 'elemento_status', 'fecha_carga', 'fecha_validacion',
-            'tipo_detectado', 'resolucion_dpi'
+            'tipo_detectado',
         ]
         read_only_fields = ['id', 'fecha_carga', 'fecha_validacion', 'plantilla', 'plantilla_template', 'tipo_detectado', 'elemento_status', 'archivo_url']
     
@@ -99,25 +99,4 @@ class DocumentRepositoryListSerializer(serializers.Serializer):
     errores_validacion = serializers.ListField(child=serializers.CharField())
     fecha_subida = serializers.DateTimeField()
     fecha_validacion = serializers.DateTimeField(allow_null=True)
-    archivo_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
-
-
-class DocumentRepositoryDetailSerializer(serializers.Serializer):
-    """Serializer detallado para DocumentRepository"""
-
-    id = serializers.IntegerField()
-    usuario_id = serializers.IntegerField(source='usuario.id')
-    usuario_nombre = serializers.CharField(source='usuario.get_full_name', default='')
-    nombre_documento = serializers.CharField(max_length=255)
-    tipo_documento = serializers.CharField(max_length=60)
-    estado_validacion = serializers.CharField(max_length=20)
-    ruta_repositorio = serializers.CharField(max_length=500)
-    firmas_detectadas = serializers.IntegerField()
-    sellos_detectados = serializers.IntegerField()
-    logo_detectado = serializers.BooleanField()
-    fecha_detectada = serializers.BooleanField()
-    errores_validacion = serializers.ListField(child=serializers.CharField())
-    fecha_subida = serializers.DateTimeField()
-    fecha_validacion = serializers.DateTimeField(allow_null=True)
-    fecha_modificacion = serializers.DateTimeField()
     archivo_url = serializers.CharField(max_length=500, required=False, allow_blank=True)

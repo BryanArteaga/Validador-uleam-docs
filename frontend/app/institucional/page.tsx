@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import ProtectedRoute from "@/components/protected-route"
 import { ChevronDown, CheckCircle2, CircleAlert, FileText, LogOut, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -24,9 +25,15 @@ type SessionState = {
   nombreCompleto: string
   cedula?: string
   mustChangePassword: boolean
+  rol?: "administrador" | "asistente_calidad" | "personal"
+  permissions?: {
+    puede_validar: boolean
+    puede_repositorio: boolean
+    puede_dashboard_visual: boolean
+    puede_gestionar_usuarios: boolean
+  }
   isStaff?: boolean
   isSuperuser?: boolean
-  institucionalRole?: "revisor" | "docente"
 } | null
 
 type AuthNotice = {
@@ -66,10 +73,6 @@ export default function InstitucionalPage() {
   useEffect(() => {
     const stored = getStoredSession()
     if (!stored) {
-      router.replace("/")
-      return
-    }
-    if (stored.institucionalRole !== "docente") {
       router.replace("/")
       return
     }
@@ -166,6 +169,7 @@ export default function InstitucionalPage() {
   }
 
   return (
+    <ProtectedRoute requiredPermission="puede_validar">
     <main className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white shadow-sm">
         <div className="mx-2 flex items-center justify-between px-0 py-4">
@@ -486,5 +490,6 @@ export default function InstitucionalPage() {
         </div>
       )}
     </main>
+    </ProtectedRoute>
   )
 }

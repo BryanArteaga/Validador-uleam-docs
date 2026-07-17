@@ -4,6 +4,7 @@ Document validators for ULEAM document validation
 import re
 import os
 import json
+import unicodedata
 from typing import Dict, List, Tuple, Optional
 from PIL import Image, ImageStat
 import difflib
@@ -12,18 +13,24 @@ import logging
 logger = logging.getLogger(__name__)
 
 try:
-    import pytesseract
+    from rapidocr_onnxruntime import RapidOCR
+    _rapidocr_engine = RapidOCR()
     PYTESSERACT_AVAILABLE = True
-except ImportError:
+except Exception:
+    _rapidocr_engine = None
     PYTESSERACT_AVAILABLE = False
-    print("WARNING: pytesseract not available. OCR features will be limited.")
+    print("WARNING: rapidocr-onnxruntime not available. OCR features will be limited.")
 
-try:
-    from pdf2image import convert_from_bytes
-    PDF2IMAGE_AVAILABLE = True
-except ImportError:
-    PDF2IMAGE_AVAILABLE = False
-    print("WARNING: pdf2image not available. PDF validation will be limited.")
+
+def _normalize_for_ocr(text: str) -> str:
+    """Normalize text for OCR comparison: strip accents, lowercase, collapse spaces."""
+    if not text:
+        return ""
+    text = text.lower()
+    text = unicodedata.normalize('NFKD', text)
+    text = text.encode('ascii', 'ignore').decode('ascii')
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 try:
     import fitz
@@ -31,6 +38,26 @@ try:
 except ImportError:
     PYMUPDF_AVAILABLE = False
     print("WARNING: PyMuPDF not available. Digital PDF validation will be limited.")
+
+def _pdf_to_images(pdf_bytes: bytes, dpi: int = 200, first_page: int = 0, last_page: int = -1):
+    """Convert PDF bytes to a list of PIL Images using PyMuPDF (no external deps)."""
+    if not PYMUPDF_AVAILABLE:
+        return []
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        pages = []
+        start = max(0, first_page - 1) if first_page > 0 else 0
+        end = min(doc.page_count, last_page) if last_page > 0 else doc.page_count
+        zoom = dpi / 72.0
+        matrix = fitz.Matrix(zoom, zoom)
+        for i in range(start, end):
+            pix = doc[i].get_pixmap(matrix=matrix)
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            pages.append(img)
+        doc.close()
+        return pages
+    except Exception:
+        return []
 
 
 def get_cac_standards() -> Dict:
@@ -87,7 +114,7 @@ class DocumentValidator:
             minimo_elementos = standard_rules['minimo_elementos']
 
         try:
-            if not PDF2IMAGE_AVAILABLE:
+            if not PYMUPDF_AVAILABLE:
                 return False, list(elementos_requeridos.keys()), {}
 
             with open(file_path, 'rb') as f:
@@ -97,14 +124,14 @@ class DocumentValidator:
                 return False, ['Archivo PDF muy pequeño o corrupto'], {}
 
             # Convert ALL pages for multi-page visual detection
-            all_images = convert_from_bytes(pdf_bytes)
+            all_images = _pdf_to_images(pdf_bytes)
             if not all_images:
                 return False, ['No se pudo procesar el PDF'], {}
 
             image = all_images[0]
 
             text = DocumentValidator._extract_text_from_image(image)
-            text_lower = text.lower() if text else ""
+            text_lower = _normalize_for_ocr(text) if text else ""
 
             # Determine if PDF is digital (has extractable text via PyMuPDF)
             is_digital = False
@@ -113,7 +140,7 @@ class DocumentValidator:
                 digital_info = DocumentValidator._extract_digital_pdf_info(file_path)
                 is_digital = digital_info.get('has_text', False)
 
-            # ── VISUAL DETECTION (page 1) ──
+            # ── VISUAL DETECTION ──
             firmas_detectadas = DocumentValidator._detect_signatures(image)
             sellos_detectados = DocumentValidator._detect_stamps(image)
             logo_detectado = DocumentValidator._detect_logo(image)
@@ -192,14 +219,10 @@ class DocumentValidator:
                 except Exception:
                     pass
 
-            # Detect FirmaEC digital signature fields (PKCS#7 / certificate-based)
+            # Detect FirmaEC digital signature fields
             firmas_firmaec = DocumentValidator._detect_digital_signature_fields(file_path)
             if firmas_firmaec > firmas_detectadas:
                 firmas_detectadas = firmas_firmaec
-
-            # Text-based detection near (f) zones (typed names) is informational only
-            # and does NOT count toward firmas_detectadas. Only visual (handwritten)
-            # and FirmaEC (PKCS#7) count as real signatures.
 
             element_status = {
                 'firmas_detectadas': firmas_detectadas,
@@ -214,7 +237,7 @@ class DocumentValidator:
                 'tipo_pdf': 'digital' if is_digital else 'escaneado',
             }
 
-            # ── DIGITAL-SPECIFIC CHECKS (font, spacing, margins) ──
+            # ── DIGITAL-SPECIFIC CHECKS ──
             font_issues = []
             margin_issues = []
             if is_digital and not standard_visual.get('ignorar_apa'):
@@ -243,11 +266,12 @@ class DocumentValidator:
                     continue
                 found = False
                 for kw in keywords:
-                    if kw in text_lower:
+                    kw_norm = _normalize_for_ocr(kw)
+                    if kw_norm in text_lower:
                         found = True
                         break
                     words = re.findall(r"\w+", text_lower)
-                    close = difflib.get_close_matches(kw, words, n=1, cutoff=0.5)
+                    close = difflib.get_close_matches(kw_norm, words, n=1, cutoff=0.5)
                     if close:
                         found = True
                         break
@@ -369,13 +393,13 @@ class DocumentValidator:
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
 
-            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
+            images = _pdf_to_images(pdf_bytes, first_page=1, last_page=1)
             if not images:
                 return False, ['No se pudo procesar el PDF'], element_status
 
             image = images[0]
             text = DocumentValidator._extract_text_from_image(image)
-            text_lower = text.lower()
+            text_lower = _normalize_for_ocr(text)
 
             element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
             element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
@@ -461,7 +485,7 @@ class DocumentValidator:
             element_status = {k: False for k in GENERIC_KEYWORDS}
             image = Image.open(file_path)
             text = DocumentValidator._extract_text_from_image(image)
-            text_lower = text.lower()
+            text_lower = _normalize_for_ocr(text)
 
             element_status['firmas_detectadas'] = DocumentValidator._detect_signatures(image)
             element_status['sellos_detectados'] = DocumentValidator._detect_stamps(image)
@@ -583,7 +607,7 @@ class DocumentValidator:
             for p in range(doc.page_count):
                 full_text += doc[p].get_text("text")
             doc.close()
-            text_lower = full_text.lower()
+            text_lower = _normalize_for_ocr(full_text)
             if 'firmado electr' in text_lower or 'firmado electronicamente' in text_lower:
                 return 1
             if 'validar' in text_lower and 'firmaec' in text_lower:
@@ -742,7 +766,7 @@ class DocumentValidator:
     def _detect_date_in_text(text: str) -> bool:
         if not text:
             return False
-        text_lower = text.lower()
+        text_lower = _normalize_for_ocr(text)
         date_patterns = [
             r'\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+de\s+\d{4}',
             r'\d{1,2}/\d{1,2}/\d{2,4}',
@@ -766,12 +790,16 @@ class DocumentValidator:
 
     @staticmethod
     def _extract_text_from_image(image: Image.Image) -> str:
-        if not PYTESSERACT_AVAILABLE:
+        if not PYTESSERACT_AVAILABLE or _rapidocr_engine is None:
             return ""
         try:
+            import numpy as np
             image = image.convert('RGB')
-            text = pytesseract.image_to_string(image, lang='spa')
-            return text
+            img_array = np.array(image)
+            result, _ = _rapidocr_engine(img_array)
+            if result:
+                return '\n'.join([line[1] for line in result])
+            return ""
         except Exception as e:
             print(f"OCR error: {e}")
             return ""
@@ -852,12 +880,12 @@ class DocumentValidator:
             if info.get('error') and 'No se encontró texto' in info.get('error', ''):
                 return "escaneado"
 
-        if not PDF2IMAGE_AVAILABLE:
+        if not PYMUPDF_AVAILABLE:
             return "desconocido"
         try:
             with open(file_path, 'rb') as f:
                 pdf_bytes = f.read()
-            images = convert_from_bytes(pdf_bytes, first_page=1, last_page=1)
+            images = _pdf_to_images(pdf_bytes, first_page=1, last_page=1)
             if not images:
                 return "desconocido"
             image = images[0]

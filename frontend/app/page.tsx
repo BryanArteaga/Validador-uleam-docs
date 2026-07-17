@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Image from "next/image"
@@ -16,17 +16,11 @@ import { Separator } from "@/components/ui/separator"
 import { changePassword, loginUser } from "@/lib/api"
 import type { AuthLoginPayload } from "@/lib/types"
 
-const institutionalStudentEmailPattern = /^e\d+@live\.uleam\.edu\.ec$/i
-const institutionalReviewerEmailPattern = /^[a-záéíóúüñ.\-]+@uleam\.edu\.ec$/i
-const namePattern = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ'\-\s]+$/
-
 const loginSchema = z.object({
   correo_institucional: z
     .string()
-    .regex(
-      new RegExp(`${institutionalStudentEmailPattern.source}|${institutionalReviewerEmailPattern.source}`, "i"),
-      "Debe usar un correo institucional ULEAM válido",
-    ),
+    .min(1, "El correo es obligatorio")
+    .email("Debe ser un correo válido"),
   password: z.string().min(1, "La contraseña es obligatoria"),
 })
 
@@ -47,24 +41,23 @@ type SessionState = {
   nombreCompleto: string
   cedula?: string
   mustChangePassword: boolean
+  rol?: "administrador" | "asistente_calidad" | "personal"
+  permissions?: {
+    puede_validar: boolean
+    puede_repositorio: boolean
+    puede_dashboard_visual: boolean
+    puede_gestionar_usuarios: boolean
+  }
   isStaff?: boolean
   isSuperuser?: boolean
-  userType?: "ESTUDIANTE" | "DOCENTE" | "DESCONOCIDO"
-  userRole?: "student" | "teacher" | "calidad"
-  role?: "student" | "teacher" | "calidad"
-  institucionalRole?: "docente" | "revisor"
 } | null
 
 // Student-specific types removed
-
-type ScreenType = "auth" | "rol-selection" | "dashboard" | "generar" | "subir"
 
 const defaultLoginValues: LoginFormValues = {
   correo_institucional: "",
   password: "",
 }
-
-// formatosDisponibles removed (student flow)
 
 function getStoredSession(): SessionState {
   if (typeof window === "undefined") return null
@@ -77,30 +70,12 @@ function getStoredSession(): SessionState {
   }
 }
 
-function extractCedulaFromEmail(email: string): string {
-  const match = (email || "").toLowerCase().match(/^e(\d+)@live\.uleam\.edu\.ec$/)
-  return match?.[1] || ""
-}
-
-function isStudentEmail(email: string): boolean {
-  return institutionalStudentEmailPattern.test(email)
-}
-
-function getStorageScopeIdentifier(sessionEmail?: string | null): string {
-  return (sessionEmail || "anonymous").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")
-}
-
-// PPP storage helpers removed
-
 export default function HomePage() {
   const router = useRouter()
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>("auth")
   const [notice, setNotice] = useState<AuthNotice | null>(null)
   const [session, setSession] = useState<SessionState>(null)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showChangeModal, setShowChangeModal] = useState(false)
-  const [showRolSelectionModal, setShowRolSelectionModal] = useState(false)
-  const [selectingRol, setSelectingRol] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
   const [newPasswordInput, setNewPasswordInput] = useState("")
@@ -117,16 +92,12 @@ export default function HomePage() {
     const stored = getStoredSession()
     if (stored) {
       setSession(stored)
-      if (stored.institucionalRole === "docente") {
-        router.replace("/institucional")
-      } else if (stored.isStaff || stored.isSuperuser) {
+      // Redirect based on permissions
+      const permisos = stored.permissions
+      if (stored.isStaff || stored.isSuperuser) {
         router.replace("/dashboard")
-      } else if (stored.userRole === "student") {
-        window.localStorage.removeItem("uleam-session")
-        setSession(null)
-        setCurrentScreen("auth")
       } else {
-        setCurrentScreen("auth")
+        router.replace("/main")
       }
     }
   }, [router])
@@ -145,63 +116,45 @@ export default function HomePage() {
       }
       const response = await loginUser(payload)
       
-      const backendRole = response.usuario.role || response.usuario.user_role || ""
-      // Detectar rol institucional desde backend con fallback compatible
-      let userRole: "student" | "teacher" | "calidad" = "student"
-      const userType = response.usuario.user_type || "DESCONOCIDO"
-      if (backendRole === "calidad") {
-        userRole = "calidad"
-      } else if (backendRole === "docente" || userType === "DOCENTE") {
-        userRole = "teacher"
-      } else if (backendRole === "estudiante" || userType === "ESTUDIANTE") {
-        userRole = "student"
-      }
-      
       const nextSession: SessionState = {
         accessToken: response.tokens.access,
         access: response.tokens.access,
         refreshToken: response.tokens.refresh,
+        userId: response.usuario.id,
         username: response.usuario.username,
         email: response.usuario.email,
         nombreCompleto: response.usuario.nombre_completo,
-        cedula: response.usuario.cedula || extractCedulaFromEmail(response.usuario.email),
+        cedula: response.usuario.cedula,
         mustChangePassword: response.must_change_password,
+        rol: response.usuario.rol,
+        permissions: response.permisos,
         isStaff: response.usuario.is_staff,
         isSuperuser: response.usuario.is_superuser,
-        userType: userType,
-        userRole: userRole,
-        role: userRole,
       }
       setSession(nextSession)
       if (typeof window !== "undefined") {
         window.localStorage.setItem("uleam-session", JSON.stringify(nextSession))
       }
       
-      // Redireccionar según el tipo de usuario
+      // Redireccionar según permisos
+      const permisos = response.permisos
       if (response.usuario.is_staff || response.usuario.is_superuser) {
         router.replace("/dashboard")
-      } else if (userRole === "calidad") {
-        router.replace("/teacher-dashboard")
-      } else if (userRole === "teacher") {
-        router.replace("/teacher-dashboard")
       } else {
-        window.localStorage.removeItem("uleam-session")
-        setSession(null)
-        setNotice({
-          kind: "error",
-          title: "Usuario no encontrado",
-          description: "No existe una cuenta asociada a este correo institucional.",
-        })
-        return
+        router.replace("/main")
       }
       
       setNotice({
         kind: response.must_change_password ? "warning" : "success",
         title: response.must_change_password ? "Cambia tu contraseña" : "Sesión iniciada",
         description: response.must_change_password
-          ? "Cambia la contraseña temporal en el perfil."
+          ? "Debes cambiar la contraseña temporal para continuar."
           : "Bienvenido al sistema.",
       })
+
+      if (response.must_change_password) {
+        setShowChangeModal(true)
+      }
     } catch (error) {
       setNotice({
         kind: "error",
@@ -216,7 +169,6 @@ export default function HomePage() {
       window.localStorage.removeItem("uleam-session")
     }
     setSession(null)
-    setCurrentScreen("auth")
     loginForm.reset(defaultLoginValues)
     setShowProfileMenu(false)
     setNotice({
@@ -229,36 +181,6 @@ export default function HomePage() {
   const handleChangePassword = async () => {
     if (!session?.accessToken) return
     setShowChangeModal(true)
-  }
-
-  const handleRolSelection = async (rol: "revisor" | "docente") => {
-    if (!session) return
-    setSelectingRol(true)
-    try {
-      const updatedSession: SessionState = {
-        ...session,
-        institucionalRole: rol,
-      }
-      setSession(updatedSession)
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("uleam-session", JSON.stringify(updatedSession))
-      }
-
-      setShowRolSelectionModal(false)
-
-      if (rol === "revisor") {
-        router.replace("/dashboard")
-      } else {
-        setCurrentScreen("dashboard")
-        setNotice({
-          kind: "success",
-          title: "Módulo institucional",
-          description: "Accediendo al panel de validación de documentos.",
-        })
-      }
-    } finally {
-      setSelectingRol(false)
-    }
   }
 
   const submitChangePassword = async () => {
@@ -370,78 +292,78 @@ export default function HomePage() {
     </header>
   )
 
-  if (currentScreen === "auth") {
-    return (
-      <main className="min-h-screen bg-slate-50">
-        <Header />
+  return (
+    <Fragment>
+    <main className="min-h-screen bg-slate-50">
+      <Header />
 
-        <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
-          <Card className="w-full max-w-md border-blue-900 bg-blue-950 text-white shadow-lg">
-            <CardHeader className="pb-2 text-center sm:pb-3">
-              <div className="mb-4 flex justify-center">
-                <Image
-                  src="/uleam-eloy.png"
-                  alt="ULEAM"
-                  width={112}
-                  height={112}
-                  className="h-28 w-auto object-contain"
-                  priority
+      <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
+        <Card className="w-full max-w-md border-blue-900 bg-blue-950 text-white shadow-lg">
+          <CardHeader className="pb-2 text-center sm:pb-3">
+            <div className="mb-4 flex justify-center">
+              <Image
+                src="/uleam-eloy.png"
+                alt="ULEAM"
+                width={112}
+                height={112}
+                className="h-28 w-auto object-contain"
+                priority
+              />
+            </div>
+            <CardDescription className="text-sm text-white/90 sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
+          </CardHeader>
+
+          <CardContent className="px-5 pb-5 sm:px-7 sm:pb-7">
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="login_correo">Correo institucional</Label>
+                <Input
+                  id="login_correo"
+                  autoComplete="off"
+                  placeholder="Ingresa tu correo"
+                  {...loginForm.register("correo_institucional")}
                 />
+                {loginForm.formState.errors.correo_institucional && (
+                  <p className="text-xs text-red-600">{loginForm.formState.errors.correo_institucional.message}</p>
+                )}
               </div>
-              <CardDescription className="text-sm text-white/90 sm:text-base">Verificación y Cumplimiento de Documentos</CardDescription>
-            </CardHeader>
 
-            <CardContent className="px-5 pb-5 sm:px-7 sm:pb-7">
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="login_correo">Correo institucional</Label>
+              <div className="space-y-2">
+                <Label htmlFor="password">Contraseña</Label>
+                <div className="relative">
                   <Input
-                    id="login_correo"
-                    autoComplete="off"
-                    placeholder="Ingresa tu correo"
-                    {...loginForm.register("correo_institucional")}
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Ingresa tu contraseña"
+                    {...loginForm.register("password")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        loginForm.handleSubmit(handleLogin)()
+                      }
+                    }}
                   />
-                  {loginForm.formState.errors.correo_institucional && (
-                    <p className="text-xs text-red-600">{loginForm.formState.errors.correo_institucional.message}</p>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="password">Contraseña</Label>
-                  <div className="relative">
-                    <Input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
-                      placeholder="Ingresa tu contraseña"
-                      {...loginForm.register("password")}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          loginForm.handleSubmit(handleLogin)()
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {loginForm.formState.errors.password && (
-                    <p className="text-xs text-red-600">{loginForm.formState.errors.password.message}</p>
-                  )}
-                </div>
-
-                <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800">
-                  <LogIn className="h-4 w-4" />
-                  Iniciar sesión
-                </Button>
+                {loginForm.formState.errors.password && (
+                  <p className="text-xs text-red-600">{loginForm.formState.errors.password.message}</p>
+                )}
               </div>
-            </CardContent>
-          </Card>
-        </div>
+
+              <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800">
+                <LogIn className="h-4 w-4" />
+                Iniciar sesión
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
         {notice && (
           <div className="fixed right-4 top-4 z-50 w-full max-w-sm">
@@ -469,13 +391,8 @@ export default function HomePage() {
           </div>
         )}
       </main>
-    )
-  }
 
-  if (showChangeModal) {
-    return (
-      <>
-        <main className="min-h-screen bg-slate-50 opacity-50" />
+      {showChangeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <Card className="w-full max-w-md">
             <CardHeader>
@@ -524,50 +441,7 @@ export default function HomePage() {
             </CardContent>
           </Card>
         </div>
-      </>
-    )
-  }
-
-  if (showRolSelectionModal) {
-    return (
-      <>
-        <main className="min-h-screen bg-slate-50 opacity-50" />
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <Card className="w-full max-w-md">
-            <CardHeader className="text-center">
-              <CardTitle className="text-2xl">¿Cuál es tu rol?</CardTitle>
-              <CardDescription>Selecciona cómo deseas usar el sistema</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button
-                onClick={() => handleRolSelection("revisor")}
-                disabled={selectingRol}
-                className="w-full h-auto py-4 gap-3 bg-blue-600 hover:bg-blue-700"
-              >
-                <div className="text-left">
-                  <p className="font-semibold">Revisor de documentos</p>
-                  <p className="text-xs opacity-90">Accede al panel de revisión de documentos PPP</p>
-                </div>
-              </Button>
-
-              <Button
-                onClick={() => handleRolSelection("docente")}
-                disabled={selectingRol}
-                className="w-full h-auto py-4 gap-3 bg-purple-600 hover:bg-purple-700"
-              >
-                <div className="text-left">
-                  <p className="font-semibold">Validación Institucional</p>
-                  <p className="text-xs opacity-90">Valida documentos institucionales (memorandos, horarios)</p>
-                </div>
-              </Button>
-
-              {selectingRol && (
-                <p className="text-center text-sm text-slate-600">Cargando...</p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </>
-    )
-  }
+      )}
+    </Fragment>
+  )
 }

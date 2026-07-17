@@ -7,10 +7,22 @@ por cualquier componente externo (OCR, carga manual, mocks, etc.).
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from typing import Any
 import os
-import re
 import difflib
+
+
+def _normalize_for_ocr(text: str) -> str:
+    """Normalize text for OCR comparison: strip accents, lowercase, collapse spaces."""
+    if not text:
+        return ""
+    text = text.lower()
+    text = unicodedata.normalize('NFKD', text)
+    text = text.encode('ascii', 'ignore').decode('ascii')
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 try:
     import pdfplumber  # type: ignore
@@ -21,26 +33,34 @@ try:
     import fitz  # PyMuPDF
 except Exception:
     fitz = None
-import pkgutil
-import importlib
-# Python 3.14 removed pkgutil.find_loader; some packages (pytesseract) still call it.
-if not hasattr(pkgutil, 'find_loader'):
-    def _find_loader(name):
-        return importlib.util.find_spec(name)
-    pkgutil.find_loader = _find_loader
 
 try:
-    import pytesseract  # type: ignore
+    from rapidocr_onnxruntime import RapidOCR
+    _rapidocr_engine = RapidOCR()
 except Exception:
-    pytesseract = None
+    _rapidocr_engine = None
 # OpenCV and numpy imports are performed lazily inside the signature heuristic
 cv2 = None
 np = None
 
-try:
-    from pdf2image import convert_from_path  # type: ignore
-except Exception:
-    convert_from_path = None
+def _pdf_to_images(archivo_path: str, dpi: int = 200):
+    """Convert PDF file to list of PIL Images using PyMuPDF (no external deps)."""
+    if fitz is None:
+        return []
+    try:
+        doc = fitz.open(archivo_path)
+        images = []
+        zoom = dpi / 72.0
+        matrix = fitz.Matrix(zoom, zoom)
+        for page in doc:
+            pix = page.get_pixmap(matrix=matrix)
+            from PIL import Image as _Image
+            img = _Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            images.append(img)
+        doc.close()
+        return images
+    except Exception:
+        return []
 
 DOCUMENT_STATE_PENDING = 'PENDIENTE'
 DOCUMENT_STATE_APPROVED = 'APROBADO'
@@ -126,15 +146,18 @@ class DocumentValidator:
                     except Exception:
                         text = ''
 
-                # If no text extracted, try lightweight OCR fallback (pdf2image + pytesseract)
+                # If no text extracted, try lightweight OCR fallback (PyMuPDF + rapidocr)
                 if not (text and text.strip()):
                     try:
-                        if convert_from_path is not None and pytesseract is not None:
-                            images = convert_from_path(archivo_path, dpi=200)
+                        if fitz is not None and _rapidocr_engine is not None:
+                            import numpy as np
+                            images = _pdf_to_images(archivo_path, dpi=200)
                             ocr_pages = []
                             for img in images:
                                 try:
-                                    ocr_text = pytesseract.image_to_string(img)
+                                    img_array = np.array(img.convert('RGB'))
+                                    result, _ = _rapidocr_engine(img_array)
+                                    ocr_text = '\n'.join([line[1] for line in result]) if result else ''
                                     ocr_pages.append(ocr_text or '')
                                 except Exception:
                                     ocr_pages.append('')
@@ -145,7 +168,7 @@ class DocumentValidator:
                         # Silently ignore OCR failures; keep prior text value
                         self.logger.debug('OCR fallback error: %s', str(e))
 
-                text_lower = (text or '').lower()
+                text_lower = _normalize_for_ocr(text) if text else ""
 
                 # Define required keywords per tipo
                 required_keywords = {
@@ -202,8 +225,8 @@ class DocumentValidator:
                                 local_cv2 = None
                                 local_np = None
 
-                            if local_cv2 is not None and local_np is not None and convert_from_path is not None:
-                                images = convert_from_path(archivo_path, dpi=200)
+                            if local_cv2 is not None and local_np is not None and fitz is not None:
+                                images = _pdf_to_images(archivo_path, dpi=200)
                                 for img in images:
                                     try:
                                         arr = local_cv2.cvtColor(local_np.array(img), local_cv2.COLOR_RGB2GRAY)

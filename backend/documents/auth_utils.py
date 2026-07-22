@@ -76,6 +76,7 @@ def crear_o_actualizar_perfil(
             'puede_repositorio': permisos['puede_repositorio'],
             'puede_dashboard_visual': permisos['puede_dashboard_visual'],
             'puede_gestionar_usuarios': permisos['puede_gestionar_usuarios'],
+            'puede_formatos': permisos['puede_formatos'],
         }
     )
 

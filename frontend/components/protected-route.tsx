@@ -9,6 +9,7 @@ type SessionPermissions = {
   puede_repositorio?: boolean
   puede_dashboard_visual?: boolean
   puede_gestionar_usuarios?: boolean
+  puede_formatos?: boolean
 }
 
 type StoredSession = {
@@ -23,6 +24,7 @@ type StoredSession = {
   puede_repositorio?: boolean
   puede_dashboard_visual?: boolean
   puede_gestionar_usuarios?: boolean
+  puede_formatos?: boolean
   isStaff?: boolean
   isSuperuser?: boolean
   [key: string]: unknown

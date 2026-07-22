@@ -1,18 +1,17 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
-import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { DashboardCalidadContent } from "@/components/calidad-content"
 import ProtectedRoute from "@/components/protected-route"
-import { FileText, LogOut, ChevronDown, Upload, Check, X, Clock, AlertCircle, ChevronRight, Trash2, Search, ChevronUp, Eye, Users, Pencil, UserCheck, UserX, Loader2, Plus, Lock, CheckCircle, AlertTriangle, HardDrive } from "lucide-react"
+import MainLayout, { type Notice } from "@/components/main-layout"
+import { FileText, Upload, Check, X, Clock, AlertCircle, ChevronRight, Trash2, Search, ChevronUp, ChevronDown, Eye, Users, Pencil, UserCheck, UserX, Loader2, Plus, CheckCircle, AlertTriangle, HardDrive } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
@@ -31,7 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken, getUsers, createUser, updateUser, deleteUser, activateUser, changePassword, getSiteConfig, updateSiteConfig } from "@/lib/api"
+import { uploadDocument, getRepositoryList, clearDocumentHistory, fetchStandards, getValidAccessToken, getUsers, createUser, updateUser, deleteUser, activateUser, getSiteConfig, updateSiteConfig } from "@/lib/api"
 import type {
   DocumentValidationHistoryItem,
   EjeCAC,
@@ -57,6 +56,7 @@ type SessionState = {
     puede_repositorio: boolean
     puede_dashboard_visual: boolean
     puede_gestionar_usuarios: boolean
+    puede_formatos: boolean
   }
   isStaff?: boolean
   isSuperuser?: boolean
@@ -145,9 +145,14 @@ const ICON_COLOR_EJES: Record<string, string> = {
 export default function TeacherDashboardPage() {
   const router = useRouter()
   const [session, setSession] = useState<SessionState>(null)
-  const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [notice, setNotice] = useState<TeacherNotice | null>(null)
   const [currentTab, setCurrentTab] = useState<ValidationTab>("dashboard")
+
+  const handleTabChange = (tab: string) => {
+    const mapped = tab === "inicio" ? "dashboard" : tab as ValidationTab
+    setCurrentTab(mapped)
+    if (mapped === "gestion") loadGestionUsers()
+  }
 
   // Standards catalog state
   const [ejesCatalogo, setEjesCatalogo] = useState<EjeCAC[]>([])
@@ -205,13 +210,8 @@ export default function TeacherDashboardPage() {
   const [createUserLoading, setCreateUserLoading] = useState(false)
   const [createUserResult, setCreateUserResult] = useState<{ user: UserManagement; password: string } | null>(null)
   const [editUser, setEditUser] = useState<UserManagement | null>(null)
-  const [editUserForm, setEditUserForm] = useState({ nombres: "", apellidos: "", correo_institucional: "", rol: "personal" as UserRole, cedula: "", puede_validar: false, puede_repositorio: false, puede_dashboard_visual: false, puede_gestionar_usuarios: false })
+  const [editUserForm, setEditUserForm] = useState({ nombres: "", apellidos: "", correo_institucional: "", rol: "personal" as UserRole, cedula: "", puede_validar: false, puede_repositorio: false, puede_dashboard_visual: false, puede_gestionar_usuarios: false, puede_formatos: false })
 
-  // Change password modal state
-  const [showChangePassword, setShowChangePassword] = useState(false)
-  const [changePasswordForm, setChangePasswordForm] = useState({ current_password: "", new_password: "", confirm_password: "" })
-  const [changePasswordLoading, setChangePasswordLoading] = useState(false)
-  const [changePasswordError, setChangePasswordError] = useState("")
 
   // Confirmation modal state
   const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; onConfirm: (() => Promise<void>) | null; loading: boolean; variant?: "danger" | "warning" | "primary" }>({ open: false, title: "", message: "", onConfirm: null, loading: false })
@@ -232,6 +232,15 @@ export default function TeacherDashboardPage() {
       return () => clearTimeout(timer)
     }
   }, [validationResult?.estado])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const tab = params.get("tab")
+    if (tab) {
+      handleTabChange(tab)
+      window.history.replaceState({}, "", "/main")
+    }
+  }, [])
 
   const getEstandaresForEje = (ejeId: string) => {
     const eje = ejesCatalogo.find(e => e.eje_id === ejeId)
@@ -363,20 +372,6 @@ export default function TeacherDashboardPage() {
     const timer = window.setTimeout(() => setNotice(null), 4200)
     return () => window.clearTimeout(timer)
   }, [notice])
-
-  const handleLogout = () => {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem("uleam-session")
-    }
-    setSession(null)
-    setShowProfileMenu(false)
-    setNotice({
-      kind: "info",
-      title: "Sesión cerrada",
-      description: "Hasta pronto.",
-    })
-    router.replace("/")
-  }
 
   const addFiles = (files: FileList | File[]) => {
     const fileArray = Array.from(files).filter(f =>
@@ -679,7 +674,7 @@ export default function TeacherDashboardPage() {
 
   const openEditGestionUser = (u: UserManagement) => {
     setEditUser(u)
-    setEditUserForm({ nombres: u.first_name || "", apellidos: u.last_name || "", correo_institucional: u.email || "", rol: u.rol, cedula: u.cedula || "", puede_validar: u.puede_validar, puede_repositorio: u.puede_repositorio, puede_dashboard_visual: u.puede_dashboard_visual, puede_gestionar_usuarios: u.puede_gestionar_usuarios })
+    setEditUserForm({ nombres: u.first_name || "", apellidos: u.last_name || "", correo_institucional: u.email || "", rol: u.rol, cedula: u.cedula || "", puede_validar: u.puede_validar, puede_repositorio: u.puede_repositorio, puede_dashboard_visual: u.puede_dashboard_visual, puede_gestionar_usuarios: u.puede_gestionar_usuarios, puede_formatos: u.puede_formatos })
   }
 
   const handleEditGestionUser = async () => {
@@ -688,7 +683,7 @@ export default function TeacherDashboardPage() {
       setConfirmModal(prev => ({ ...prev, loading: true }))
       setGestionError("")
       try {
-        const payload: UpdateUserPayload = { nombres: editUserForm.nombres.trim(), apellidos: editUserForm.apellidos.trim(), correo_institucional: editUserForm.correo_institucional.trim() || undefined, rol: editUserForm.rol, cedula: editUserForm.cedula.trim() || undefined, puede_validar: editUserForm.puede_validar, puede_repositorio: editUserForm.puede_repositorio, puede_dashboard_visual: editUserForm.puede_dashboard_visual, puede_gestionar_usuarios: editUserForm.puede_gestionar_usuarios }
+        const payload: UpdateUserPayload = { nombres: editUserForm.nombres.trim(), apellidos: editUserForm.apellidos.trim(), correo_institucional: editUserForm.correo_institucional.trim() || undefined, rol: editUserForm.rol, cedula: editUserForm.cedula.trim() || undefined, puede_validar: editUserForm.puede_validar, puede_repositorio: editUserForm.puede_repositorio, puede_dashboard_visual: editUserForm.puede_dashboard_visual, puede_gestionar_usuarios: editUserForm.puede_gestionar_usuarios, puede_formatos: editUserForm.puede_formatos }
         await updateUser(editUser.id, payload)
         setEditUser(null)
         setConfirmModal({ open: false, title: "", message: "", onConfirm: null, loading: false })
@@ -732,36 +727,6 @@ export default function TeacherDashboardPage() {
     }
   }
 
-  const handleChangePassword = async () => {
-    setChangePasswordError("")
-    if (!changePasswordForm.new_password || !changePasswordForm.confirm_password) {
-      setChangePasswordError("Ingresa y confirma la nueva contraseña."); return
-    }
-    if (changePasswordForm.new_password !== changePasswordForm.confirm_password) {
-      setChangePasswordError("Las contraseñas no coinciden."); return
-    }
-    if (changePasswordForm.new_password.length < 6) {
-      setChangePasswordError("La contraseña debe tener al menos 6 caracteres."); return
-    }
-    setChangePasswordLoading(true)
-    try {
-      const token = await getValidAccessToken()
-      await changePassword({ current_password: changePasswordForm.current_password, new_password: changePasswordForm.new_password, confirm_password: changePasswordForm.confirm_password }, token)
-      setShowChangePassword(false)
-      setChangePasswordForm({ current_password: "", new_password: "", confirm_password: "" })
-      // Clear mustChangePassword in session
-      setSession(prev => prev ? { ...prev, mustChangePassword: false } : prev)
-      if (typeof window !== "undefined") {
-        const stored = JSON.parse(window.localStorage.getItem("uleam-session") || "{}")
-        stored.mustChangePassword = false
-        window.localStorage.setItem("uleam-session", JSON.stringify(stored))
-      }
-      setFeedbackModal({ open: true, title: "Contraseña Actualizada", message: "Tu contraseña fue cambiada correctamente.", type: "success" })
-    } catch (e: unknown) { setChangePasswordError(e instanceof Error ? e.message : "Error al cambiar contraseña") } finally { setChangePasswordLoading(false) }
-  }
-
-  const getInitials = (name: string) => name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase()
-
   if (!session) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-slate-100">
@@ -776,156 +741,12 @@ export default function TeacherDashboardPage() {
 
   return (
     <ProtectedRoute requiredPermission="puede_validar">
-    <main className="min-h-screen bg-slate-50">
-      {/* Header */}
-      <header className="border-b border-blue-900 bg-blue-950 shadow-sm">
-        <div className="flex min-h-20 items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
-          <button
-            onClick={() => setCurrentTab("dashboard")}
-            className="flex min-w-0 items-center gap-4 text-left text-white hover:text-sky-100"
-          >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-transparent p-1 sm:h-20 sm:w-20 sm:p-1.5">
-              <Image
-                src="/uleam-eloy.png"
-                alt="ULEAM"
-                width={128}
-                height={128}
-                className="h-full w-auto object-contain"
-                priority
-              />
-            </div>
-            <span className="text-base font-bold leading-tight sm:text-xl">
-              Panel de Validación ULEAM
-            </span>
-          </button>
-
-          <div className="flex items-center gap-4">
-            <div className="relative">
-              <button
-                onClick={() => setShowProfileMenu(!showProfileMenu)}
-                className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2 py-1.5 text-sm font-medium text-white hover:bg-white/15"
-              >
-                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-[11px] font-bold text-white">
-                  {session?.nombreCompleto.charAt(0).toUpperCase()}
-                </div>
-                <span className="hidden max-w-[140px] truncate text-xs sm:inline">{session?.nombreCompleto}</span>
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-
-              {showProfileMenu && (
-                <div className="absolute right-0 top-full mt-2 w-48 rounded-lg border border-slate-200 bg-white shadow-lg z-40">
-                  <div className="border-b border-slate-200 px-4 py-3">
-                    <p className="text-xs text-slate-500">Correo</p>
-                    <p className="text-sm font-medium text-slate-900 break-all">{session?.email}</p>
-                  </div>
-                  <button
-                    onClick={() => { setShowProfileMenu(false); setShowChangePassword(true); setChangePasswordError(""); setChangePasswordForm({ current_password: "", new_password: "", confirm_password: "" }) }}
-                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                  >
-                    <Lock className="h-4 w-4" />
-                    Cambiar contraseña
-                  </button>
-                  <button
-                    onClick={() => {
-                      handleLogout()
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Cerrar sesión
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main content */}
-      <main className="mx-auto max-w-7xl px-4 py-8">
-        {notice && (
-          <div
-            className={`mb-6 rounded-lg border p-4 ${
-              notice.kind === "error"
-                ? "border-red-200 bg-red-50 text-red-800"
-                : notice.kind === "warning"
-                  ? "border-yellow-200 bg-yellow-50 text-yellow-800"
-                  : notice.kind === "success"
-                    ? "border-green-200 bg-green-50 text-green-800"
-                    : "border-blue-200 bg-blue-50 text-blue-800"
-            }`}
-          >
-            <h3 className="font-semibold">{notice.title}</h3>
-            <p className="mt-1 text-sm">{notice.description}</p>
-          </div>
-        )}
-
-        {/* Tabs/Navigation */}
-        <div className="mb-6 flex gap-2 border-b border-slate-200">
-          <button
-            onClick={() => setCurrentTab("dashboard")}
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "dashboard"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Inicio
-          </button>
-          <button
-            onClick={() => setCurrentTab("validar")}
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "validar"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Validar Documento
-          </button>
-          <button
-            onClick={() => setCurrentTab("historial")}
-            className={`px-4 py-2 font-medium text-sm ${
-              currentTab === "historial"
-                ? "border-b-2 border-slate-900 text-slate-900"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Historial ({validationHistory.length})
-          </button>
-
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="px-4 py-2 font-medium text-sm text-slate-600 hover:text-slate-900"
-          >
-            Repositorio Institucional
-          </button>
-
-          {session?.permissions?.puede_dashboard_visual && (
-            <button
-              onClick={() => setCurrentTab("calidad")}
-              className={`px-4 py-2 font-medium text-sm ${
-                currentTab === "calidad"
-                  ? "border-b-2 border-slate-900 text-slate-900"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Panel Visual
-            </button>
-          )}
-          {session?.permissions?.puede_gestionar_usuarios && (
-            <button
-              onClick={() => { setCurrentTab("gestion"); loadGestionUsers() }}
-              className={`flex items-center gap-1.5 px-4 py-2 font-medium text-sm ${
-                currentTab === "gestion"
-                  ? "border-b-2 border-slate-900 text-slate-900"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              Gestión de Usuarios
-            </button>
-          )}
-        </div>
+    <MainLayout
+      activeTab={currentTab === "dashboard" ? "inicio" : currentTab}
+      onTabChange={handleTabChange}
+      notice={notice}
+      onNoticeChange={setNotice}
+    >
 
         {/* DASHBOARD TAB */}
         {currentTab === "dashboard" && (
@@ -1848,7 +1669,7 @@ export default function TeacherDashboardPage() {
                             <TableRow key={u.id} className={!u.is_active ? "opacity-50" : ""}>
                               <TableCell>
                                 <div className="flex items-center gap-3">
-                                  <Avatar><AvatarFallback>{getInitials(u.nombre_completo)}</AvatarFallback></Avatar>
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs font-bold text-slate-600">{u.nombre_completo.split(" ").map((w: string) => w[0]).slice(0, 2).join("").toUpperCase()}</div>
                                   <div className="min-w-0">
                                     <div className="font-medium truncate">{u.nombre_completo}</div>
                                     {u.cedula && <div className="text-xs text-muted-foreground">CI: {u.cedula}</div>}
@@ -1864,6 +1685,7 @@ export default function TeacherDashboardPage() {
                                   {u.puede_repositorio && <Badge variant="outline" className="text-xs">Repositorio</Badge>}
                                   {u.puede_dashboard_visual && <Badge variant="outline" className="text-xs">Dashboard</Badge>}
                                   {u.puede_gestionar_usuarios && <Badge variant="outline" className="text-xs">Gestión</Badge>}
+                                  {u.puede_formatos && <Badge variant="outline" className="text-xs">Formatos</Badge>}
                                 </div>
                               </TableCell>
                               <TableCell className="text-right">
@@ -1931,7 +1753,6 @@ export default function TeacherDashboardPage() {
 
           </div>
         )}
-      </main>
 
     {/* Create User Dialog */}
     <Dialog open={showCreateUser} onOpenChange={(v) => { setShowCreateUser(v); if (!v) setCreateUserResult(null) }}>
@@ -2016,7 +1837,7 @@ export default function TeacherDashboardPage() {
         <div className="mt-2 space-y-3">
           <Label>Permisos</Label>
           <div className="grid grid-cols-2 gap-2">
-            {([["puede_validar", "Puede Validar"], ["puede_repositorio", "Puede Repositorio"], ["puede_dashboard_visual", "Puede Dashboard Visual"], ["puede_gestionar_usuarios", "Puede Gestionar Usuarios"]] as const).map(([key, label]) => (
+            {([["puede_validar", "Puede Validar"], ["puede_repositorio", "Puede Repositorio"], ["puede_dashboard_visual", "Puede Dashboard Visual"], ["puede_gestionar_usuarios", "Puede Gestionar Usuarios"], ["puede_formatos", "Puede Gestionar Formatos"]] as const).map(([key, label]) => (
               <div key={key} className="flex items-center justify-between rounded-lg border p-2">
                 <span className="text-sm">{label}</span>
                 <Switch checked={editUserForm[key]} onCheckedChange={(v) => setEditUserForm({ ...editUserForm, [key]: v })} />
@@ -2028,28 +1849,6 @@ export default function TeacherDashboardPage() {
           <Button variant="outline" onClick={() => setEditUser(null)}>Cancelar</Button>
           <Button onClick={handleEditGestionUser} disabled={!editUserForm.nombres.trim() || !editUserForm.apellidos.trim()}>
             Guardar Cambios
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    {/* Change Password Dialog */}
-    <Dialog open={showChangePassword} onOpenChange={setShowChangePassword}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Cambiar Contraseña</DialogTitle>
-          <DialogDescription>Ingresa tu contraseña actual y la nueva contraseña.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div><Label>Contraseña actual</Label><Input type="password" value={changePasswordForm.current_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, current_password: e.target.value })} /></div>
-          <div><Label>Nueva contraseña</Label><Input type="password" value={changePasswordForm.new_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, new_password: e.target.value })} /></div>
-          <div><Label>Confirmar nueva contraseña</Label><Input type="password" value={changePasswordForm.confirm_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirm_password: e.target.value })} /></div>
-        </div>
-        {changePasswordError && <p className="text-sm text-red-600">{changePasswordError}</p>}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setShowChangePassword(false)}>Cancelar</Button>
-          <Button onClick={handleChangePassword} disabled={changePasswordLoading || !changePasswordForm.current_password || !changePasswordForm.new_password}>
-            {changePasswordLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Actualizar
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2095,7 +1894,7 @@ export default function TeacherDashboardPage() {
       </DialogContent>
     </Dialog>
 
-    </main>
+    </MainLayout>
     </ProtectedRoute>
   )
 }

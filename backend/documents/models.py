@@ -111,20 +111,46 @@ def asignar_permisos_por_rol(rol: str) -> dict:
         'puede_repositorio': True,
         'puede_dashboard_visual': True,
         'puede_gestionar_usuarios': False,
+        'puede_formatos': False,
     }
     if rol == 'administrador':
         permisos['puede_gestionar_usuarios'] = True
+        permisos['puede_formatos'] = True
     elif rol == 'asistente_calidad':
-        permisos['puede_gestionar_usuarios'] = False
+        permisos['puede_formatos'] = True
     elif rol == 'personal':
         permisos['puede_dashboard_visual'] = False
     return permisos
 
+
+class Eje(models.Model):
+    """Eje temático al que pertenece un formato de validación"""
+    nombre = models.CharField(max_length=100, unique=True)
+    activo = models.BooleanField(default=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Eje'
+        verbose_name_plural = 'Ejes'
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
 class FormatTemplate(models.Model):
     """Template que define qué elementos validar según el tipo de documento"""
-    
+
     nombre = models.CharField(max_length=255, unique=True)
     descripcion = models.TextField(blank=True)
+    eje = models.ForeignKey(
+        Eje,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='formatos',
+        help_text="Eje al que pertenece el formato"
+    )
     
     elementos_requeridos = models.JSONField(
         default=dict,
@@ -147,6 +173,7 @@ class FormatTemplate(models.Model):
     requiere_fecha = models.BooleanField(default=False, help_text="Requiere fecha en el documento")
     
     activa = models.BooleanField(default=True)
+    eliminado = models.BooleanField(default=False, help_text="Soft delete: oculto de la lista pero no eliminado de la BD")
     fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_modificacion = models.DateTimeField(auto_now=True)
     
@@ -213,6 +240,7 @@ class UserProfile(models.Model):
     puede_repositorio = models.BooleanField(default=True, help_text="Puede acceder al repositorio institucional")
     puede_dashboard_visual = models.BooleanField(default=True, help_text="Puede acceder al panel visual/dashboard")
     puede_gestionar_usuarios = models.BooleanField(default=False, help_text="Puede acceder al panel de gestión de usuarios")
+    puede_formatos = models.BooleanField(default=False, help_text="Puede acceder a la gestión de formatos")
     
     # Datos de contacto
     correo_personal = models.EmailField(blank=True)
@@ -237,6 +265,7 @@ class UserProfile(models.Model):
             'puede_repositorio': self.puede_repositorio,
             'puede_dashboard_visual': self.puede_dashboard_visual,
             'puede_gestionar_usuarios': self.puede_gestionar_usuarios,
+            'puede_formatos': self.puede_formatos,
         }
 
 

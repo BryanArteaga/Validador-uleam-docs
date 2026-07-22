@@ -13,13 +13,15 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, SiteConfig
+from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, SiteConfig, FormatTemplate, Eje
 from .serializers import (
     DocumentValidationRequestSerializer,
     DocumentValidationResponseSerializer,
     DocumentSerializer,
     DocumentRepositorySaveSerializer,
     DocumentRepositoryListSerializer,
+    FormatTemplateSerializer,
+    EjeSerializer,
 )
 from validators.document_validator import DocumentValidator as SimpleDocumentValidator
 from validators.document_validator import DOCUMENT_STATE_REJECTED
@@ -533,3 +535,41 @@ class SiteConfigView(APIView):
             'updated_at': config.updated_at,
             'updated_by': config.updated_by.username if config.updated_by else None,
         })
+
+
+class FormatTemplateViewSet(viewsets.ModelViewSet):
+    """ViewSet para gestión de plantillas de formato"""
+    serializer_class = FormatTemplateSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return FormatTemplate.objects.filter(eliminado=False)
+
+    def destroy(self, request, *args, **kwargs):
+        """Soft delete: marcar como eliminado en vez de borrar de la BD"""
+        instance = self.get_object()
+        instance.eliminado = True
+        instance.activa = False
+        instance.save(update_fields=['eliminado', 'activa'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EjeViewSet(viewsets.ModelViewSet):
+    """ViewSet para gestión de ejes temáticos"""
+    serializer_class = EjeSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return Eje.objects.filter(activo=True)
+
+    def destroy(self, request, *args, **kwargs):
+        """Soft delete: marcar como inactivo"""
+        instance = self.get_object()
+        if instance.formatos.exists():
+            return Response(
+                {'error': f'No se puede eliminar: {instance.formatos.count()} formato(s) usan este eje.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        instance.activo = False
+        instance.save(update_fields=['activo'])
+        return Response(status=status.HTTP_204_NO_CONTENT)

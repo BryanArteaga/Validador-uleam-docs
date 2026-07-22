@@ -7,6 +7,7 @@ export interface UserPermissions {
   puede_repositorio: boolean
   puede_dashboard_visual: boolean
   puede_gestionar_usuarios: boolean
+  puede_formatos: boolean
 }
 
 // ── Session ───────────────────────────────────────────────────
@@ -149,6 +150,7 @@ export interface UserManagement {
   puede_repositorio: boolean
   puede_dashboard_visual: boolean
   puede_gestionar_usuarios: boolean
+  puede_formatos: boolean
   must_change_password: boolean
   fecha_creacion?: string
 }
@@ -172,6 +174,7 @@ export interface UpdateUserPayload {
   puede_repositorio?: boolean
   puede_dashboard_visual?: boolean
   puede_gestionar_usuarios?: boolean
+  puede_formatos?: boolean
 }
 
 // ── Estándares CAC ────────────────────────────────────────────
@@ -254,4 +257,60 @@ export interface InstitucionalDocumentRecord {
   estado: "APROBADO" | "RECHAZADO"
   errores?: string[]
   timestamp: string
+}
+
+// ── Gestión de Formatos ──────────────────────────────────────
+
+export type TipoDocumentoFormato = 'digital' | 'escaneado' | 'ambos'
+
+export interface Eje {
+  id: number
+  nombre: string
+  activo: boolean
+  fecha_creacion: string
+  formatos_count: number
+}
+
+export interface EjePayload {
+  nombre: string
+  activo?: boolean
+}
+
+export interface FormatTemplate {
+  id: number
+  nombre: string
+  descripcion: string
+  eje: number | null
+  eje_nombre: string | null
+  elementos_requeridos: Record<string, string[]>
+  permitir_sin_ocr: boolean
+  tipo_documento: TipoDocumentoFormato
+  min_firmas: number
+  min_sellos: number
+  requiere_logo: boolean
+  requiere_fecha: boolean
+  activa: boolean
+  fecha_creacion: string
+  fecha_modificacion: string
+}
+
+export interface FormatPayload {
+  nombre: string
+  descripcion?: string
+  eje: number | null
+  elementos_requeridos: Record<string, string[]>
+  permitir_sin_ocr: boolean
+  tipo_documento: TipoDocumentoFormato
+  min_firmas: number
+  min_sellos: number
+  requiere_logo: boolean
+  requiere_fecha: boolean
+  activa: boolean
+}
+
+export interface FormatListResponse {
+  count: number
+  next: string | null
+  previous: string | null
+  results: FormatTemplate[]
 }

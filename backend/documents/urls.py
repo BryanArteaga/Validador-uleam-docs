@@ -13,12 +13,16 @@ from .views import (
     RepositoryFileServeView,
     StandardsListView,
     SiteConfigView,
+    FormatTemplateViewSet,
+    EjeViewSet,
 )
 from .template_views import TemplateRenderView
 from .user_management import UserManagementView, UserDetailView, UserActivateView
 
 router = DefaultRouter()
 router.register(r'documents', DocumentViewSet, basename='document')
+router.register(r'formats', FormatTemplateViewSet, basename='format')
+router.register(r'ejes', EjeViewSet, basename='eje')
 
 urlpatterns = [
     path('auth/', include('documents.auth_urls')),

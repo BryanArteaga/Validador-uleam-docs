@@ -16,6 +16,11 @@ import {
   ValidationDifference,
   DocumentValidationRequestPayload,
   DocumentValidationResponsePayload,
+  FormatTemplate,
+  FormatPayload,
+  FormatListResponse,
+  Eje,
+  EjePayload,
 } from "./types"
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
@@ -777,4 +782,209 @@ export async function updateSiteConfig(storage_path: string): Promise<{ storage_
     throw new Error(data?.detail || 'No se pudo guardar la configuración')
   }
   return response.json()
+}
+
+// ── Ejes API ────────────────────────────────────────────────
+
+export async function getEjes(): Promise<Eje[]> {
+  const token = await getValidAccessToken()
+  const allEjes: Eje[] = []
+  let url = `${API_BASE_URL}/ejes/`
+  while (url) {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    })
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}))
+      throw new Error(data?.error || 'No se pudieron obtener los ejes')
+    }
+    const data = await response.json()
+    if (Array.isArray(data)) return data
+    allEjes.push(...(data.results || []))
+    url = data.next || ""
+  }
+  return allEjes
+}
+
+export async function createEje(payload: EjePayload): Promise<Eje> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/ejes/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.detail || data?.nombre?.[0] || 'Error al crear eje')
+  }
+  return response.json()
+}
+
+export async function updateEje(id: number, payload: Partial<EjePayload>): Promise<Eje> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/ejes/${id}/`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.detail || 'Error al actualizar eje')
+  }
+  return response.json()
+}
+
+export async function deleteEje(id: number): Promise<void> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/ejes/${id}/`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || data?.detail || 'Error al eliminar eje')
+  }
+}
+
+// ── Format Templates API ────────────────────────────────────
+
+/**
+ * Listar todos los formatos de validación
+ */
+export async function getFormats(page = 1): Promise<FormatListResponse> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/?page=${page}`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudieron obtener los formatos')
+  }
+
+  return response.json()
+}
+
+/**
+ * Obtener detalle de un formato
+ */
+export async function getFormat(id: number): Promise<FormatTemplate> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/${id}/`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudo obtener el formato')
+  }
+
+  return response.json()
+}
+
+/**
+ * Crear un nuevo formato
+ */
+export async function createFormat(payload: FormatPayload): Promise<FormatTemplate> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.nombre?.[0] || data?.error || 'No se pudo crear el formato'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+/**
+ * Actualizar un formato completo
+ */
+export async function updateFormat(id: number, payload: FormatPayload): Promise<FormatTemplate> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/${id}/`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.nombre?.[0] || data?.error || 'No se pudo actualizar el formato'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+/**
+ * Actualización parcial de un formato (ej: cambiar activa)
+ */
+export async function patchFormat(id: number, payload: Partial<FormatPayload>): Promise<FormatTemplate> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/${id}/`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    const message = data?.error || 'No se pudo actualizar el formato'
+    throw new Error(message)
+  }
+
+  return data
+}
+
+/**
+ * Activar/desactivar un formato
+ */
+export async function toggleFormat(id: number, activa: boolean): Promise<FormatTemplate> {
+  return patchFormat(id, { activa })
+}
+
+/**
+ * Eliminar un formato
+ */
+export async function deleteFormat(id: number): Promise<void> {
+  const token = await getValidAccessToken()
+  const response = await fetch(`${API_BASE_URL}/formats/${id}/`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data?.error || 'No se pudo eliminar el formato')
+  }
 }

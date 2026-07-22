@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ChevronDown, CheckCircle2, CircleAlert, LogOut, LogIn, Eye, EyeOff } from "lucide-react"
+import { ChevronDown, CheckCircle2, CircleAlert, LogOut, LogIn, Eye, EyeOff, Loader2 } from "lucide-react"
 import { z } from "zod"
 
 import { Button } from "@/components/ui/button"
@@ -36,6 +36,7 @@ type SessionState = {
   accessToken: string
   access?: string
   refreshToken: string
+  userId: number
   username: string
   email: string
   nombreCompleto: string
@@ -77,6 +78,7 @@ export default function HomePage() {
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showChangeModal, setShowChangeModal] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
 
   const [newPasswordInput, setNewPasswordInput] = useState("")
   const [confirmPasswordInput, setConfirmPasswordInput] = useState("")
@@ -109,6 +111,7 @@ export default function HomePage() {
   }, [notice])
 
   const handleLogin = async (values: LoginFormValues) => {
+    setLoggingIn(true)
     try {
       const payload: AuthLoginPayload = {
         correo_institucional: values.correo_institucional.trim().toLowerCase(),
@@ -156,6 +159,7 @@ export default function HomePage() {
         setShowChangeModal(true)
       }
     } catch (error) {
+      setLoggingIn(false)
       setNotice({
         kind: "error",
         title: "No se pudo iniciar sesión",
@@ -297,6 +301,26 @@ export default function HomePage() {
     <main className="min-h-screen bg-slate-50">
       <Header />
 
+      {loggingIn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-4 rounded-2xl bg-white p-8 shadow-2xl">
+            <div className="relative">
+              <Loader2 className="h-10 w-10 animate-spin text-blue-600" />
+              <div className="absolute inset-0 animate-ping rounded-full bg-blue-400/20" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-semibold text-slate-800">Iniciando sesión</p>
+              <p className="mt-1 text-xs text-slate-500">Verificando credenciales...</p>
+            </div>
+            <div className="flex gap-1">
+              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-600" style={{ animationDelay: "0ms" }} />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-600" style={{ animationDelay: "150ms" }} />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-600" style={{ animationDelay: "300ms" }} />
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mx-auto flex min-h-[calc(100vh-80px)] max-w-lg items-center justify-center px-4 py-10 sm:px-6">
         <Card className="w-full max-w-md border-blue-900 bg-blue-950 text-white shadow-lg">
           <CardHeader className="pb-2 text-center sm:pb-3">
@@ -356,9 +380,18 @@ export default function HomePage() {
                 )}
               </div>
 
-              <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800">
-                <LogIn className="h-4 w-4" />
-                Iniciar sesión
+              <Button type="button" onClick={loginForm.handleSubmit(handleLogin)} className="w-full gap-2 bg-slate-900 py-5 hover:bg-slate-800" disabled={loggingIn}>
+                {loggingIn ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Iniciando sesión...
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="h-4 w-4" />
+                    Iniciar sesión
+                  </>
+                )}
               </Button>
             </div>
           </CardContent>

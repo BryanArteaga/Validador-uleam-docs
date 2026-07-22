@@ -37,6 +37,7 @@ def _serialize_user(usuario, perfil=None):
         'puede_repositorio': perfil.puede_repositorio if perfil else False,
         'puede_dashboard_visual': perfil.puede_dashboard_visual if perfil else False,
         'puede_gestionar_usuarios': perfil.puede_gestionar_usuarios if perfil else False,
+        'puede_formatos': perfil.puede_formatos if perfil else False,
         'must_change_password': perfil.must_change_password if perfil else False,
         'fecha_creacion': perfil.fecha_creacion.isoformat() if perfil else None,
     }
@@ -224,9 +225,10 @@ class UserDetailView(APIView):
             perfil.puede_repositorio = permisos_default['puede_repositorio']
             perfil.puede_dashboard_visual = permisos_default['puede_dashboard_visual']
             perfil.puede_gestionar_usuarios = permisos_default['puede_gestionar_usuarios']
+            perfil.puede_formatos = permisos_default['puede_formatos']
 
         # Actualizar permisos individuales (solo si se envían explícitamente)
-        permisos_campos = ['puede_validar', 'puede_repositorio', 'puede_dashboard_visual', 'puede_gestionar_usuarios']
+        permisos_campos = ['puede_validar', 'puede_repositorio', 'puede_dashboard_visual', 'puede_gestionar_usuarios', 'puede_formatos']
         for campo in permisos_campos:
             if campo in request.data:
                 setattr(perfil, campo, bool(request.data[campo]))

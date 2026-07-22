@@ -2,7 +2,7 @@
 Serializers for documents app
 """
 from rest_framework import serializers
-from .models import Document, FormatTemplate, TIPO_DOCUMENTO_CHOICES
+from .models import Document, FormatTemplate, Eje, TIPO_DOCUMENTO_CHOICES
 from validators.document_validator import (
     DEFAULT_DOCUMENT_RULES,
     DOCUMENT_STATE_APPROVED,
@@ -100,3 +100,24 @@ class DocumentRepositoryListSerializer(serializers.Serializer):
     fecha_subida = serializers.DateTimeField()
     fecha_validacion = serializers.DateTimeField(allow_null=True)
     archivo_url = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class FormatTemplateSerializer(serializers.ModelSerializer):
+    eje_nombre = serializers.CharField(source='eje.nombre', read_only=True, default=None)
+
+    class Meta:
+        model = FormatTemplate
+        fields = '__all__'
+        read_only_fields = ['fecha_creacion', 'fecha_modificacion']
+
+
+class EjeSerializer(serializers.ModelSerializer):
+    formatos_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Eje
+        fields = ['id', 'nombre', 'activo', 'fecha_creacion', 'formatos_count']
+        read_only_fields = ['fecha_creacion']
+
+    def get_formatos_count(self, obj):
+        return obj.formatos.count()

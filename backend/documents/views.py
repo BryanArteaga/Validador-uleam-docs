@@ -13,7 +13,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, SiteConfig, FormatTemplate, Eje
+from .models import Document, DocumentRepository, CATALOGO_ESTANDARES, SiteConfig, FormatTemplate, Eje, obtener_eje_estandar
 from .serializers import (
     DocumentValidationRequestSerializer,
     DocumentValidationResponseSerializer,
@@ -26,6 +26,7 @@ from .serializers import (
 from validators.document_validator import DocumentValidator as SimpleDocumentValidator
 from validators.document_validator import DOCUMENT_STATE_REJECTED
 from .validators import DocumentValidator
+from .validators import get_cac_standards
 
 
 logger = logging.getLogger(__name__)
@@ -145,6 +146,10 @@ class DocumentViewSet(viewsets.ModelViewSet):
                     'elementos_requeridos': template.elementos_requeridos,
                     'permitir_sin_ocr': template.permitir_sin_ocr,
                     'tipo_documento': template.tipo_documento,
+                    'min_firmas': template.min_firmas,
+                    'min_sellos': template.min_sellos,
+                    'requiere_logo': template.requiere_logo,
+                    'requiere_fecha': template.requiere_fecha,
                 }
                 if '__elementos_criticos__' in template.elementos_requeridos:
                     template_data['elementos_criticos'] = template.elementos_requeridos['__elementos_criticos__']
@@ -279,10 +284,10 @@ class DocumentViewSet(viewsets.ModelViewSet):
                         logo = bool(elem.get('logo_detectado', elem.get('logo', False))) if isinstance(elem, dict) else False
                         fecha = bool(elem.get('fecha_detectada', elem.get('fecha', False))) if isinstance(elem, dict) else False
 
-                        # --- LÓGICA DE ALMACENAMEN configurada ---
-                        partes = tipo_doc.split('_', 1)
-                        eje_carpeta = partes[0]
-                        estandar_carpeta = partes[1] if len(partes) > 1 else 'general'
+                        # --- LÓGICA DE ALMACENAMIENTO configurada ---
+                        eje_id, eje_nombre, estandar_nombre = obtener_eje_estandar(tipo_doc)
+                        eje_carpeta = eje_nombre or tipo_doc.split('_', 1)[0] or 'general'
+                        estandar_carpeta = estandar_nombre or tipo_doc.split('_', 1)[-1] or 'general'
 
                         # Ruta configurable desde SiteConfig
                         config = SiteConfig.get_config()
@@ -446,13 +451,17 @@ class RepositoryDeleteDocumentView(APIView):
 
 
 class StandardsListView(APIView):
-    """Retorna el catálogo de ejes y estándares del checklist CAC."""
+    """Retorna el catálogo de ejes y estándares, fusionando CAC hardcodeado + BD动态."""
 
     permission_classes = [AllowAny]
 
     def get(self, request):
         data = []
+
+        # 1. Ejes del catálogo CAC hardcodeado
+        cac_eje_ids = set()
         for eje_id, eje_nombre, estandares in CATALOGO_ESTANDARES:
+            cac_eje_ids.add(eje_id)
             data.append({
                 'eje_id': eje_id,
                 'eje_nombre': eje_nombre,
@@ -461,7 +470,55 @@ class StandardsListView(APIView):
                     for est_id, est_nombre in estandares
                 ],
             })
+
+        # 2. Ejes de la BD que NO están en el catálogo CAC (custom)
+        custom_ejes = Eje.objects.filter(activo=True).exclude(nombre__in=[
+            eje_cat_nombre for _, eje_cat_nombre, _ in CATALOGO_ESTANDARES
+        ])
+        for eje in custom_ejes:
+            formatos = FormatTemplate.objects.filter(eje=eje, activa=True, eliminado=False)
+            data.append({
+                'eje_id': f'custom_{eje.id}',
+                'eje_nombre': eje.nombre,
+                'estandares': [
+                    {'id': fmt.nombre, 'nombre': fmt.nombre}
+                    for fmt in formatos
+                ],
+            })
+
         return Response({'ejes': data})
+
+
+GENERIC_FORMAT_DEFAULTS = {
+    'fecha': ['fecha', 'date', 'fecha de', 'del', 'al', 'agosto', 'septiembre', 'enero', 'febrero', 'marzo', 'junio', 'julio', 'octubre', 'noviembre', 'diciembre'],
+    'codigo': ['codigo', 'code', 'documento', 'doc', 'PAA', 'PGA', 'OCS', 'PAA-'],
+    'logo': ['uleam', 'logo', 'universidad', 'escuela', 'universidad técnica', 'técnica del estado'],
+    'firma': ['firma', 'signature', 'signed', 'firmado', 'rúbrica', 'licenciado', 'abogado', 'rector', 'vicerrector'],
+    'sello': ['sello', 'seal', 'stamp', 'timbre', 'oficial', 'autenticidad'],
+}
+
+
+class FormatDefaultsView(APIView):
+    """Retorna los defaults de elementos_requeridos para pre-llenar el formulario de formato."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        eje_id = request.query_params.get('eje_id', '')
+        eje_nombre = request.query_params.get('eje_nombre', '')
+
+        for eje_cat_id, eje_cat_nombre, estandares in CATALOGO_ESTANDARES:
+            if eje_cat_id == eje_id or eje_cat_nombre.lower() == eje_nombre.lower():
+                merged = {}
+                for est_id, _ in estandares:
+                    rules = get_cac_standards().get(est_id, {})
+                    for key, kws in rules.get('keywords', {}).items():
+                        if key not in merged:
+                            merged[key] = kws
+                if merged:
+                    return Response({'elementos_requeridos': merged, 'source': 'cac'})
+
+        return Response({'elementos_requeridos': GENERIC_FORMAT_DEFAULTS, 'source': 'generic'})
 
 
 class RepositoryFileServeView(APIView):
@@ -543,7 +600,11 @@ class FormatTemplateViewSet(viewsets.ModelViewSet):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        return FormatTemplate.objects.filter(eliminado=False)
+        qs = FormatTemplate.objects.filter(eliminado=False)
+        eje = self.request.query_params.get('eje')
+        if eje:
+            qs = qs.filter(eje_id=eje)
+        return qs
 
     def destroy(self, request, *args, **kwargs):
         """Soft delete: marcar como eliminado en vez de borrar de la BD"""
@@ -565,9 +626,9 @@ class EjeViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         """Soft delete: marcar como inactivo"""
         instance = self.get_object()
-        if instance.formatos.exists():
+        if instance.formatos.filter(eliminado=False).exists():
             return Response(
-                {'error': f'No se puede eliminar: {instance.formatos.count()} formato(s) usan este eje.'},
+                {'error': f'No se puede eliminar: {instance.formatos.filter(eliminado=False).count()} formato(s) usan este eje.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         instance.activo = False

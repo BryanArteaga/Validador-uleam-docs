@@ -110,6 +110,25 @@ class FormatTemplateSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['fecha_creacion', 'fecha_modificacion']
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from rest_framework.validators import UniqueValidator
+        self.fields['nombre'].validators = [
+            v for v in self.fields['nombre'].validators if not isinstance(v, UniqueValidator)
+        ]
+
+    def create(self, validated_data):
+        nombre = validated_data['nombre']
+        existente = FormatTemplate.objects.filter(nombre__iexact=nombre, eliminado=True).first()
+        if existente:
+            for k, v in validated_data.items():
+                setattr(existente, k, v)
+            existente.eliminado = False
+            existente.activa = True
+            existente.save()
+            return existente
+        return super().create(validated_data)
+
 
 class EjeSerializer(serializers.ModelSerializer):
     formatos_count = serializers.SerializerMethodField()
@@ -119,5 +138,20 @@ class EjeSerializer(serializers.ModelSerializer):
         fields = ['id', 'nombre', 'activo', 'fecha_creacion', 'formatos_count']
         read_only_fields = ['fecha_creacion']
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from rest_framework.validators import UniqueValidator
+        nombre_field = self.fields['nombre']
+        nombre_field.validators = [v for v in nombre_field.validators if not isinstance(v, UniqueValidator)]
+
     def get_formatos_count(self, obj):
-        return obj.formatos.count()
+        return obj.formatos.filter(eliminado=False).count()
+
+    def create(self, validated_data):
+        nombre = validated_data['nombre']
+        existente = Eje.objects.filter(nombre__iexact=nombre, activo=False).first()
+        if existente:
+            existente.activo = True
+            existente.save(update_fields=['activo'])
+            return existente
+        return super().create(validated_data)

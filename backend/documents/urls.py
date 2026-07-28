@@ -12,6 +12,7 @@ from .views import (
     RepositoryDeleteDocumentView,
     RepositoryFileServeView,
     StandardsListView,
+    FormatDefaultsView,
     SiteConfigView,
     FormatTemplateViewSet,
     EjeViewSet,
@@ -38,5 +39,6 @@ urlpatterns = [
     path('repository/delete/<str:document_id>/', RepositoryDeleteDocumentView.as_view(), name='repository-delete'),
     path('repository/file/<int:document_id>/', RepositoryFileServeView.as_view(), name='repository-file-serve'),
     path('standards/', StandardsListView.as_view(), name='standards-list'),
+    path('format-defaults/', FormatDefaultsView.as_view(), name='format-defaults'),
     path('config/storage/', SiteConfigView.as_view(), name='site-config-storage'),
 ]

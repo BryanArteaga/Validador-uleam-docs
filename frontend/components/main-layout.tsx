@@ -237,33 +237,35 @@ export default function MainLayout({ children, activeTab, onTabChange, notice, o
       </main>
 
       {/* Change Password Dialog */}
-      <Dialog open={showChangePassword} onOpenChange={setShowChangePassword}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Cambiar Contraseña</DialogTitle>
-            <DialogDescription>Ingresa tu contraseña actual y la nueva contraseña.</DialogDescription>
-          </DialogHeader>
-          {changePasswordSuccess ? (
-            <div className="py-4 text-center text-green-700 font-medium">Contraseña cambiada correctamente.</div>
-          ) : (
-            <div className="space-y-3">
-              <div><Label>Contraseña actual</Label><Input type="password" value={changePasswordForm.current_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, current_password: e.target.value })} /></div>
-              <div><Label>Nueva contraseña</Label><Input type="password" value={changePasswordForm.new_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, new_password: e.target.value })} /></div>
-              <div><Label>Confirmar contraseña</Label><Input type="password" value={changePasswordForm.confirm_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirm_password: e.target.value })} /></div>
-              {changePasswordError && <p className="text-sm text-red-600">{changePasswordError}</p>}
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowChangePassword(false)}>Cancelar</Button>
-            {!changePasswordSuccess && (
-              <Button onClick={handleChangePassword} disabled={changePasswordLoading}>
-                {changePasswordLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Guardar
-              </Button>
+      {showChangePassword && (
+        <Dialog open={showChangePassword} onOpenChange={setShowChangePassword}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Cambiar Contraseña</DialogTitle>
+              <DialogDescription>Ingresa tu contraseña actual y la nueva contraseña.</DialogDescription>
+            </DialogHeader>
+            {changePasswordSuccess ? (
+              <div className="py-4 text-center text-green-700 font-medium">Contraseña cambiada correctamente.</div>
+            ) : (
+              <div className="space-y-3">
+                <div><Label>Contraseña actual</Label><Input type="password" value={changePasswordForm.current_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, current_password: e.target.value })} /></div>
+                <div><Label>Nueva contraseña</Label><Input type="password" value={changePasswordForm.new_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, new_password: e.target.value })} /></div>
+                <div><Label>Confirmar contraseña</Label><Input type="password" value={changePasswordForm.confirm_password} onChange={(e) => setChangePasswordForm({ ...changePasswordForm, confirm_password: e.target.value })} /></div>
+                {changePasswordError && <p className="text-sm text-red-600">{changePasswordError}</p>}
+              </div>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowChangePassword(false)}>Cancelar</Button>
+              {!changePasswordSuccess && (
+                <Button onClick={handleChangePassword} disabled={changePasswordLoading}>
+                  {changePasswordLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Guardar
+                </Button>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </main>
   )
 }

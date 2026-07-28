@@ -32,6 +32,8 @@ def _normalize_for_ocr(text: str) -> str:
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
+PDF2IMAGE_AVAILABLE = False
+
 try:
     import fitz
     PYMUPDF_AVAILABLE = True
@@ -112,6 +114,20 @@ class DocumentValidator:
             elementos_criticos = standard_rules['elementos_criticos']
         if standard_rules.get('minimo_elementos'):
             minimo_elementos = standard_rules['minimo_elementos']
+
+        logger.info('[VALIDATION] INICIO | standard_id=%s | template_keys=%s | elementos_criticos=%s | minimo_elementos=%d | standard_keywords_keys=%s', standard_id, list(elementos_requeridos.keys()) if isinstance(elementos_requeridos, dict) else type(elementos_requeridos).__name__, elementos_criticos, minimo_elementos, list(standard_keywords.keys()))
+        print(f'[VALIDATION-debug] INICIO std={standard_id} | template_keys={list(elementos_requeridos.keys()) if isinstance(elementos_requeridos, dict) else "NOT_DICT"} | criticos={elementos_criticos} | minimo={minimo_elementos} | cac_kw={list(standard_keywords.keys())} | visual={standard_visual}')
+
+        # Fallback: usar valores del FormatTemplate cuando cac_standards.json no tiene reglas
+        if template_data:
+            if 'min_firmas' in template_data and not standard_visual.get('min_firmas'):
+                standard_visual['min_firmas'] = template_data['min_firmas']
+            if 'min_sellos' in template_data and not standard_visual.get('min_sellos'):
+                standard_visual['min_sellos'] = template_data['min_sellos']
+            if 'requiere_logo' in template_data and 'requiere_logo' not in standard_visual:
+                standard_visual['requiere_logo'] = template_data['requiere_logo']
+            if 'requiere_fecha' in template_data and 'requiere_fecha' not in standard_visual:
+                standard_visual['requiere_fecha'] = template_data['requiere_fecha']
 
         try:
             if not PYMUPDF_AVAILABLE:
@@ -255,6 +271,10 @@ class DocumentValidator:
             all_elements = dict(elementos_requeridos)
             # Remove internal keys
             all_elements = {k: v for k, v in all_elements.items() if not k.startswith('__')}
+            # Add generic keywords (fecha, codigo, contenido, etc.) as fallback
+            for key, kws in GENERIC_KEYWORDS.items():
+                if key not in all_elements:
+                    all_elements[key] = kws
             # Add standard-specific keywords
             for key, kws in standard_keywords.items():
                 if key not in all_elements:
@@ -288,6 +308,9 @@ class DocumentValidator:
                     element_status['fecha'] = False
                     if 'fecha' not in missing_elements:
                         missing_elements.append('fecha')
+            else:
+                element_status['fecha'] = True
+                missing_elements = [m for m in missing_elements if m != 'fecha']
 
             # Signature requirement: use the standard's min_firmas.
             # (f) zones are only used for detection, not to set the requirement.
@@ -306,6 +329,10 @@ class DocumentValidator:
                 if m not in missing_elements:
                     missing_elements.append(m)
                 element_status['sello'] = False
+            else:
+                element_status['sello'] = True
+                if 'sello' in missing_elements:
+                    missing_elements = [m for m in missing_elements if m != 'sello']
 
             if standard_visual.get('requiere_logo', False):
                 if logo_detectado:
@@ -315,6 +342,9 @@ class DocumentValidator:
                     element_status['logo'] = False
                     if 'logo' not in missing_elements:
                         missing_elements.append('logo')
+            else:
+                element_status['logo'] = True
+                missing_elements = [m for m in missing_elements if m != 'logo']
 
             # Remove keyword-based 'firma' from missing when we already handled it via visual rules
             if 'firma' in missing_elements and element_status.get('firma', False):
@@ -351,26 +381,34 @@ class DocumentValidator:
                 if standard_id in ('memorando', 'horario_docente') and 'codigo' in missing_critical:
                     missing_critical = [m for m in missing_critical if m != 'codigo']
                 if missing_critical:
+                    _crit_debug = {k: v for k, v in element_status.items() if k in elementos_criticos}
+                    print(f'[VALIDATION-debug] RECHAZADO por criticos faltantes: {missing_critical} | critical_status={_crit_debug} | all_elements_keys={list(all_elements.keys())}')
                     return False, missing_elements, element_status
 
             elements_found = sum(1 for k, v in element_status.items() if v is True and k in all_elements)
+            _status_summary = {k: ('T' if v is True else ('F' if v is False else f'??{type(v).__name__}:{v}')) for k, v in element_status.items() if k in all_elements}
+            print(f'[VALIDATION-debug] std={standard_id} | text_len={len(text_lower)} | found={elements_found}/{len(all_elements)} | minimo={minimo_elementos} | status={_status_summary} | missing={missing_elements}')
 
             if len(text_lower) > 200:
                 threshold = max(minimo_elementos, int(len(all_elements) * 0.7))
+                print(f'[VALIDATION-debug] text>200: threshold={threshold} (minimo={minimo_elementos}, 70pct={int(len(all_elements) * 0.7)}) | found={elements_found}')
                 if elements_found >= threshold:
                     return True, [], element_status
                 return False, missing_elements, element_status
 
             if len(text_lower) > 50:
+                print(f'[VALIDATION-debug] text>50: found={elements_found} >= minimo={minimo_elementos} ?')
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
                 return False, missing_elements, element_status
 
             if has_content:
+                print(f'[VALIDATION-debug] has_content: found={elements_found} >= minimo={minimo_elementos} ?')
                 if elements_found >= minimo_elementos:
                     return True, [], element_status
                 return False, missing_elements, element_status
 
+            print(f'[VALIDATION-debug] RECHAZADO: no content detected')
             return False, ['No se detectó contenido en el documento'], element_status
 
         except Exception as e:

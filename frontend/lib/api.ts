@@ -784,6 +784,23 @@ export async function updateSiteConfig(storage_path: string): Promise<{ storage_
   return response.json()
 }
 
+/**
+ * Obtener defaults de elementos_requeridos para pre-llenar formato
+ */
+export async function getFormatDefaults(ejeId: string, ejeNombre?: string): Promise<{ elementos_requeridos: Record<string, string[]>; source: string }> {
+  const token = await getValidAccessToken()
+  const params = new URLSearchParams({ eje_id: ejeId })
+  if (ejeNombre) params.set('eje_nombre', ejeNombre)
+  const response = await fetch(`${API_BASE_URL}/format-defaults/?${params.toString()}`, {
+    method: 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    return { elementos_requeridos: {}, source: 'error' }
+  }
+  return response.json()
+}
+
 // ── Ejes API ────────────────────────────────────────────────
 
 export async function getEjes(): Promise<Eje[]> {
@@ -852,9 +869,11 @@ export async function deleteEje(id: number): Promise<void> {
 /**
  * Listar todos los formatos de validación
  */
-export async function getFormats(page = 1): Promise<FormatListResponse> {
+export async function getFormats(page = 1, ejeId?: number | null): Promise<FormatListResponse> {
   const token = await getValidAccessToken()
-  const response = await fetch(`${API_BASE_URL}/formats/?page=${page}`, {
+  const params = new URLSearchParams({ page: page.toString() })
+  if (ejeId) params.set('eje', ejeId.toString())
+  const response = await fetch(`${API_BASE_URL}/formats/?${params}`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',

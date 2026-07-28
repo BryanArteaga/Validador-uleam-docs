@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import ProtectedRoute from "@/components/protected-route";
-import { getSiteConfig, getRepositoryList, deleteRepositoryDocument } from "@/lib/api";
+import { getSiteConfig, getRepositoryList, deleteRepositoryDocument, fetchStandards } from "@/lib/api";
 
 
 interface DocumentoRepository {
@@ -15,87 +15,34 @@ interface DocumentoRepository {
   archivo_url?: string;
 }
 
-const EJS_CAC = [
-  {
-    id: 'curriculo',
-    nombre: 'Currículo',
-    colorClass: 'text-blue-500',
-    bgBadge: 'bg-blue-50 text-blue-600 border border-blue-100',
-    estandares: [
-      { id: 'curriculo_perfil_egreso', nombre: 'Perfil de Egreso' },
-      { id: 'curriculo_proyecto_curricular', nombre: 'Proyecto Curricular' },
-      { id: 'curriculo_malla_curricular', nombre: 'Malla Curricular' },
-      { id: 'curriculo_syllabus', nombre: 'Syllabus' },
-      { id: 'curriculo_metodologia_recursos', nombre: 'Metodología y Recursos de Aprendizaje' },
-      { id: 'curriculo_escenarios_practicas', nombre: 'Escenarios de Prácticas Formativas' },
-      { id: 'curriculo_tecnologias_aprendizaje', nombre: 'Tecnologías para el Aprendizaje (TAC)' },
-    ]
-  },
-  {
-    id: 'docencia',
-    nombre: 'Docencia',
-    colorClass: 'text-emerald-500',
-    bgBadge: 'bg-emerald-50 text-emerald-600 border border-emerald-100',
-    estandares: [
-      { id: 'docencia_afinidad_personal', nombre: 'Afinidad del Personal Académico' },
-      { id: 'docencia_personal_titular', nombre: 'Personal Académico Titular Permanente' },
-      { id: 'docencia_evaluacion_desempeno', nombre: 'Evaluación Integral del Desempeño' },
-      { id: 'docencia_tutorias', nombre: 'Sistema de Tutorías Académicas' },
-      { id: 'docencia_habilidades_blandas', nombre: 'Habilidades Blandas' },
-      { id: 'docencia_seguimiento_resultados', nombre: 'Seguimiento Resultados de Aprendizaje' },
-      { id: 'docencia_tasa_desercion', nombre: 'Tasa de Deserción' },
-      { id: 'docencia_tasa_titulacion', nombre: 'Tasa de Titulación de Grado' },
-      { id: 'docencia_seguimiento_graduados', nombre: 'Seguimiento a Graduados' },
-      { id: 'docencia_exito_graduados', nombre: 'Éxito de los Graduados' },
-    ]
-  },
-  {
-    id: 'investigacion',
-    nombre: 'Investigación e Innovación',
-    colorClass: 'text-amber-500',
-    bgBadge: 'bg-amber-50 text-amber-600 border border-amber-100',
-    estandares: [
-      { id: 'investigacion_gestion', nombre: 'Gestión de la Investigación e Innovación' },
-      { id: 'investigacion_produccion', nombre: 'Producción Académica' },
-      { id: 'investigacion_interdisciplinariedad', nombre: 'Interdisciplinariedad' },
-    ]
-  },
-  {
-    id: 'vinculacion',
-    nombre: 'Vinculación con la Sociedad',
-    colorClass: 'text-purple-500',
-    bgBadge: 'bg-purple-50 text-purple-600 border border-purple-100',
-    estandares: [
-      { id: 'vinculacion_planificacion_gestion', nombre: 'Planificación y Gestión' },
-      { id: 'vinculacion_transferencia_tecnologia', nombre: 'Transferencia de Tecnología y Conocimiento' },
-      { id: 'vinculacion_practicas_preprofesionales', nombre: 'Prácticas Preprofesionales' },
-    ]
-  },
-  {
-    id: 'funciones',
-    nombre: 'Funciones',
-    colorClass: 'text-rose-500',
-    bgBadge: 'bg-rose-50 text-rose-600 border border-rose-100',
-    estandares: [
-      { id: 'funciones_planificacion', nombre: 'Planificación Académica y Administrativa' },
-      { id: 'funciones_aseguramiento_calidad', nombre: 'Aseguramiento de la Calidad' },
-      { id: 'funciones_etica_transparencia', nombre: 'Ética, Transparencia e Integridad' },
-      { id: 'funciones_internacionalizacion', nombre: 'Internacionalización y Movilidad' },
-      { id: 'funciones_gestion_infraestructura', nombre: 'Gestión de Infraestructura Física y Tecnológica' },
-      { id: 'funciones_ambientes_aprendizaje', nombre: 'Ambientes de Aprendizaje' },
-      { id: 'funciones_herramientas_pedagogicas', nombre: 'Herramientas Pedagógicas' },
-      { id: 'funciones_gestion_acervo', nombre: 'Gestión del Acervo y Recursos Bibliográficos' },
-    ]
-  }
-];
+interface Estandar {
+  id: string;
+  nombre: string;
+}
+
+interface Eje {
+  eje_id: string;
+  eje_nombre: string;
+  estandares: Estandar[];
+}
+
+const EJE_COLORS: Record<string, { colorClass: string; bgBadge: string }> = {
+  curriculo: { colorClass: 'text-blue-500', bgBadge: 'bg-blue-50 text-blue-600 border border-blue-100' },
+  docencia: { colorClass: 'text-emerald-500', bgBadge: 'bg-emerald-50 text-emerald-600 border border-emerald-100' },
+  investigacion: { colorClass: 'text-amber-500', bgBadge: 'bg-amber-50 text-amber-600 border border-amber-100' },
+  vinculacion: { colorClass: 'text-purple-500', bgBadge: 'bg-purple-50 text-purple-600 border border-purple-100' },
+  funciones: { colorClass: 'text-rose-500', bgBadge: 'bg-rose-50 text-rose-600 border border-rose-100' },
+};
+const DEFAULT_COLORS = { colorClass: 'text-slate-500', bgBadge: 'bg-slate-100 text-slate-600 border border-slate-200' };
 
 export default function Dashboard() {
   const [files, setFiles] = useState<DocumentoRepository[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting] = useState(false);
   const [storagePath, setStoragePath] = useState("media/repositorio");
+  const [ejes, setEjes] = useState<Eje[]>([]);
 
-  const [activeEje, setActiveEje] = useState(EJS_CAC[0]);
+  const [activeEje, setActiveEje] = useState<Eje | null>(null);
   const [activeEstandar, setActiveEstandar] = useState<string | null>(null);
 
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -106,17 +53,12 @@ export default function Dashboard() {
     return `${API_BASE}/api/repository/file/${doc.id}/`;
   };
 
-  const fetchFiles = async () => {
-    try {
-      const docs = await getRepositoryList();
-      setFiles(docs);
-    } catch (error) {
-      console.error("Error de conexión:", error);
-    }
-  };
-
   useEffect(() => {
-    fetchFiles();
+    fetchStandards().then((data: Eje[]) => {
+      setEjes(data);
+      if (data.length > 0 && !activeEje) setActiveEje(data[0]);
+    }).catch(() => {});
+    getRepositoryList().then(setFiles).catch(() => {});
     getSiteConfig().then(c => setStoragePath(c.storage_path)).catch(() => {});
   }, []);
 
@@ -152,14 +94,17 @@ export default function Dashboard() {
     }
     setSelectedIds(new Set());
     setDeleting(false);
-    fetchFiles();
+    getRepositoryList().then(setFiles).catch(() => {});
     if (success > 0) alert(`${success} documento${success !== 1 ? 's' : ''} eliminado${success !== 1 ? 's' : ''}.`);
   };
 
   const displayedFiles = files.filter(f => {
+    if (!activeEje) return false;
     if (activeEstandar) return f.tipo_documento === activeEstandar;
-    return f.tipo_documento.startsWith(activeEje.id);
+    return f.tipo_documento.startsWith(activeEje.eje_id);
   });
+
+  const ejeColors = (ejeId: string) => EJE_COLORS[ejeId] || DEFAULT_COLORS;
 
   return (
     <ProtectedRoute requiredPermission="puede_repositorio">
@@ -179,7 +124,7 @@ export default function Dashboard() {
           </Link>
           <div>
             <h1 className="text-xl font-bold text-slate-800">Repositorio Institucional</h1>
-            <p className="text-xs text-slate-400 mt-0.5">Explorador de documentos por ejes y estándares CAC</p>
+            <p className="text-xs text-slate-400 mt-0.5">Explorador de documentos por ejes y estándares</p>
           </div>
         </div>
         {selectedIds.size > 0 && (
@@ -200,15 +145,16 @@ export default function Dashboard() {
             <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
             </svg>
-            Repositorio CAC
+            Repositorio
           </div>
           
           <nav className="space-y-1">
-            {EJS_CAC.map((eje) => {
-              const isEjeActive = activeEje.id === eje.id;
-              const count = getEjeCount(eje.id);
+            {ejes.map((eje) => {
+              const isEjeActive = activeEje?.eje_id === eje.eje_id;
+              const count = getEjeCount(eje.eje_id);
+              const colors = ejeColors(eje.eje_id);
               return (
-                <div key={eje.id} className="space-y-0.5">
+                <div key={eje.eje_id} className="space-y-0.5">
                   <button
                     onClick={() => { setActiveEje(eje); setActiveEstandar(null); }}
                     className={`w-full flex items-center justify-between p-2 rounded-lg text-xs font-medium transition ${
@@ -216,12 +162,12 @@ export default function Dashboard() {
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate">
-                      <svg className={`w-4 h-4 flex-shrink-0 ${eje.colorClass}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                      <svg className={`w-4 h-4 flex-shrink-0 ${colors.colorClass}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
                       </svg>
-                      <span className="truncate">{eje.nombre}</span>
+                      <span className="truncate">{eje.eje_nombre}</span>
                     </div>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isEjeActive ? eje.bgBadge : 'bg-slate-100 text-slate-400'}`}>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${isEjeActive ? colors.bgBadge : 'bg-slate-100 text-slate-400'}`}>
                       {count}
                     </span>
                   </button>
@@ -254,30 +200,33 @@ export default function Dashboard() {
                 </div>
               );
             })}
+            {ejes.length === 0 && (
+              <p className="text-xs text-slate-400 italic py-4 text-center">No hay ejes configurados</p>
+            )}
           </nav>
         </div>
 
         <div className="lg:col-span-3 space-y-5">
           
           <div className="text-[11px] text-slate-400 flex items-center gap-1">
-            <button onClick={() => { setActiveEje(EJS_CAC[0]); setActiveEstandar(null); }} className="hover:text-slate-700 transition-colors">
-              Repositorio CAC
+            <button onClick={() => { setActiveEje(ejes[0] || null); setActiveEstandar(null); }} className="hover:text-slate-700 transition-colors">
+              Repositorio
             </button>
             <span>&gt;</span>
             <button onClick={() => setActiveEstandar(null)} className={`font-medium hover:text-slate-700 transition-colors ${!activeEstandar ? 'text-slate-700' : ''}`}>
-              {activeEje.nombre}
+              {activeEje?.eje_nombre}
             </button>
             {activeEstandar && (
               <>
                 <span>&gt;</span>
                 <span className="text-slate-700 font-medium truncate">
-                  {activeEje.estandares.find(e => e.id === activeEstandar)?.nombre}
+                  {activeEje?.estandares.find(e => e.id === activeEstandar)?.nombre}
                 </span>
               </>
             )}
           </div>
 
-          {!activeEstandar && (
+          {activeEje && !activeEstandar && (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {activeEje.estandares.map((est) => {
                 const docCount = getEstandarCount(est.id);
@@ -297,6 +246,9 @@ export default function Dashboard() {
                   </div>
                 );
               })}
+              {activeEje.estandares.length === 0 && (
+                <p className="col-span-full text-xs text-slate-400 italic py-8 text-center">No hay estándares en este eje</p>
+              )}
             </div>
           )}
 
@@ -369,7 +321,7 @@ export default function Dashboard() {
                 ) : (
                   <tr>
                     <td colSpan={4} className="px-4 py-10 text-center text-gray-400 text-xs italic bg-white">
-                      No hay archivos físicos guardados en este estándar CAC.
+                      No hay archivos físicos guardados en esta carpeta.
                     </td>
                   </tr>
                 )}
@@ -381,7 +333,7 @@ export default function Dashboard() {
             <div className="text-[11px] text-slate-500">
               <span className="font-medium">Destino físico actual: </span>
               <span className="font-mono font-bold text-slate-700 underline bg-white px-1.5 py-0.5 rounded border border-gray-100">
-                {storagePath}/{activeEstandar ? `${activeEje.id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje.id}/general`}
+                {storagePath}/{activeEstandar ? `${activeEje?.eje_id}/${activeEstandar.split('_').slice(1).join('_')}` : `${activeEje?.eje_id || '...'}/general`}
               </span>
             </div>
           </div>

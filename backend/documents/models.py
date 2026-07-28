@@ -95,6 +95,17 @@ def obtener_eje_estandar(tipo_documento):
         for estandar_id, estandar_nombre in estandares:
             if estandar_id == tipo_documento:
                 return (eje_id, eje_nombre, estandar_nombre)
+
+    # Fallback: buscar en BD (FormatTemplate + Eje) para estándares custom
+    try:
+        fmt = FormatTemplate.objects.filter(nombre=tipo_documento, eliminado=False).select_related('eje').first()
+        if fmt and fmt.eje:
+            return (f'custom_{fmt.eje.id}', fmt.eje.nombre, fmt.nombre)
+        elif fmt:
+            return ('', 'Sin eje', fmt.nombre)
+    except Exception:
+        pass
+
     return ('', '', tipo_documento)
 
 ROL_CHOICES = [

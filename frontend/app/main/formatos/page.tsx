@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import ProtectedRoute from "@/components/protected-route"
 import MainLayout, { type Notice } from "@/components/main-layout"
 import { Plus, Pencil, Trash2, Loader2, AlertCircle, Users, FolderOpen, CheckCircle2, CircleAlert, Power, PowerOff } from "lucide-react"
-import { getFormats, createFormat, updateFormat, deleteFormat, toggleFormat, getEjes, createEje, updateEje, deleteEje } from "@/lib/api"
+import { getFormats, createFormat, updateFormat, deleteFormat, toggleFormat, getEjes, createEje, updateEje, deleteEje, getFormatDefaults } from "@/lib/api"
 import type { FormatTemplate, FormatPayload, TipoDocumentoFormato, Eje } from "@/lib/types"
 import { useRouter } from "next/navigation"
 
@@ -37,6 +37,7 @@ export default function FormatosPage() {
   const [notice, setNotice] = useState<Notice>(null)
   const [page, setPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
+  const [filterEje, setFilterEje] = useState<number | null>(null)
   const pageSize = 20
 
   const [ejes, setEjes] = useState<Eje[]>([])
@@ -79,7 +80,24 @@ export default function FormatosPage() {
     formato: FormatTemplate | null
   }>({ open: false, formato: null })
 
+  const [confirmDeleteEje, setConfirmDeleteEje] = useState<{
+    open: boolean
+    eje: Eje | null
+  }>({ open: false, eje: null })
+
   const [confirmLoading, setConfirmLoading] = useState(false)
+
+  const [successModal, setSuccessModal] = useState<{
+    open: boolean
+    title: string
+    description: string
+  }>({ open: false, title: "", description: "" })
+
+  const [errorModal, setErrorModal] = useState<{
+    open: boolean
+    title: string
+    description: string
+  }>({ open: false, title: "", description: "" })
 
   useEffect(() => {
     loadEjes()
@@ -88,6 +106,10 @@ export default function FormatosPage() {
   useEffect(() => {
     loadFormats(page)
   }, [page])
+
+  useEffect(() => {
+    loadFormats(1)
+  }, [filterEje])
 
   useEffect(() => {
     if (!notice) return
@@ -106,7 +128,7 @@ export default function FormatosPage() {
     setLoading(true)
     setError("")
     try {
-      const data = await getFormats(p)
+      const data = await getFormats(p, filterEje)
       setFormats(data.results || [])
       setTotalCount(data.count || 0)
     } catch (e: unknown) {
@@ -136,6 +158,18 @@ export default function FormatosPage() {
     setShowDialog(true)
   }
 
+  const handleEjeSelect = async (ejeId: number) => {
+    const eje = ejes.find(e => e.id === ejeId)
+    setForm(prev => ({ ...prev, eje: ejeId }))
+    if (!editingFormat && eje) {
+      try {
+        const defaults = await getFormatDefaults(ejeId.toString(), eje.nombre)
+        const json = defaults.elementos_requeridos || {}
+        setJsonInput(Object.keys(json).length > 0 ? JSON.stringify(json, null, 2) : "{}")
+      } catch { /* silent */ }
+    }
+  }
+
   const handleCreateEje = async () => {
     const nombre = newEjeName.trim()
     if (!nombre) return
@@ -146,9 +180,14 @@ export default function FormatosPage() {
       setForm(prev => ({ ...prev, eje: eje.id }))
       setNewEjeName("")
       setShowNewEjeInput(false)
-      setNotice({ kind: "success", title: "Eje creado", description: `"${nombre}" fue creado correctamente. Seleccionado en el formato.` })
+      try {
+        const defaults = await getFormatDefaults(eje.id.toString(), nombre)
+        const json = defaults.elementos_requeridos || {}
+        if (Object.keys(json).length > 0) setJsonInput(JSON.stringify(json, null, 2))
+      } catch { /* silent */ }
+      setSuccessModal({ open: true, title: "Eje creado", description: `"${nombre}" fue creado correctamente. Seleccionado en el formato.` })
     } catch (e: unknown) {
-      setNotice({ kind: "error", title: "Error al crear eje", description: e instanceof Error ? e.message : "No se pudo crear el eje. Intenta de nuevo." })
+      setErrorModal({ open: true, title: "Error al crear eje", description: e instanceof Error ? e.message : "No se pudo crear el eje. Intenta de nuevo." })
     } finally {
       setNewEjeLoading(false)
     }
@@ -161,20 +200,31 @@ export default function FormatosPage() {
       const updated = await updateEje(eje.id, { nombre })
       setEjes(prev => prev.map(e => e.id === eje.id ? updated : e))
       setEditingEje(null)
-      setNotice({ kind: "success", title: "Eje renombrado", description: `Ahora se llama "${nombre}".` })
+      setSuccessModal({ open: true, title: "Eje renombrado", description: `Ahora se llama "${nombre}".` })
     } catch (e: unknown) {
-      setNotice({ kind: "error", title: "Error", description: e instanceof Error ? e.message : "No se pudo renombrar" })
+      setErrorModal({ open: true, title: "Error al renombrar eje", description: e instanceof Error ? e.message : "No se pudo renombrar el eje." })
     }
   }
 
-  const handleDeleteEje = async (eje: Eje) => {
+  const handleDeleteEje = (eje: Eje) => {
+    setConfirmDeleteEje({ open: true, eje })
+  }
+
+  const confirmDeleteEjeAction = async () => {
+    if (!confirmDeleteEje.eje) return
+    setConfirmLoading(true)
     try {
-      await deleteEje(eje.id)
-      setEjes(prev => prev.filter(e => e.id !== eje.id))
-      if (form.eje === eje.id) setForm({ ...form, eje: null })
-      setNotice({ kind: "success", title: "Eje eliminado", description: `"${eje.nombre}" fue eliminado.` })
+      await deleteEje(confirmDeleteEje.eje.id)
+      const nombre = confirmDeleteEje.eje.nombre
+      setEjes(prev => prev.filter(e => e.id !== confirmDeleteEje.eje!.id))
+      if (form.eje === confirmDeleteEje.eje.id) setForm({ ...form, eje: null })
+      setConfirmDeleteEje({ open: false, eje: null })
+      setSuccessModal({ open: true, title: "Eje eliminado", description: `"${nombre}" fue eliminado correctamente.` })
     } catch (e: unknown) {
-      setNotice({ kind: "error", title: "Error", description: e instanceof Error ? e.message : "No se pudo eliminar el eje" })
+      setConfirmDeleteEje({ open: false, eje: null })
+      setErrorModal({ open: true, title: "Error al eliminar eje", description: e instanceof Error ? e.message : "No se pudo eliminar el eje. Intenta de nuevo." })
+    } finally {
+      setConfirmLoading(false)
     }
   }
 
@@ -230,16 +280,17 @@ export default function FormatosPage() {
 
       if (editingFormat) {
         await updateFormat(editingFormat.id, payload)
-        setNotice({ kind: "success", title: "Formato actualizado", description: "Los cambios se han guardado correctamente." })
+        setShowDialog(false)
+        setSuccessModal({ open: true, title: "Formato actualizado", description: "Los cambios se han guardado correctamente." })
       } else {
         await createFormat(payload)
-        setNotice({ kind: "success", title: "Formato creado", description: "El formato se ha creado correctamente." })
+        setShowDialog(false)
+        setSuccessModal({ open: true, title: "Formato creado", description: "El formato se ha creado correctamente." })
       }
 
-      setShowDialog(false)
       await loadFormats(page)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error al guardar el formato")
+      setErrorModal({ open: true, title: "Error al guardar", description: e instanceof Error ? e.message : "No se pudo guardar el formato. Intenta de nuevo." })
     } finally {
       setFormLoading(false)
     }
@@ -258,18 +309,19 @@ export default function FormatosPage() {
     setConfirmLoading(true)
     try {
       await toggleFormat(confirmToggle.formato.id, !confirmToggle.formato.activa)
-      setNotice({
-        kind: "success",
-        title: confirmToggle.formato.activa ? "Formato desactivado" : "Formato activado",
-        description: confirmToggle.formato.activa
+      const wasActive = confirmToggle.formato.activa
+      setConfirmToggle({ open: false, formato: null })
+      setSuccessModal({
+        open: true,
+        title: wasActive ? "Formato desactivado" : "Formato activado",
+        description: wasActive
           ? "El formato ya no estará disponible para validación."
           : "El formato ahora está disponible para validación."
       })
-      setConfirmToggle({ open: false, formato: null })
       await loadFormats(page)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error al cambiar estado del formato")
       setConfirmToggle({ open: false, formato: null })
+      setErrorModal({ open: true, title: "Error al cambiar estado", description: e instanceof Error ? e.message : "No se pudo cambiar el estado del formato." })
     } finally {
       setConfirmLoading(false)
     }
@@ -280,16 +332,16 @@ export default function FormatosPage() {
     setConfirmLoading(true)
     try {
       await deleteFormat(confirmDelete.formato.id)
-      setNotice({
-        kind: "success",
+      setConfirmDelete({ open: false, formato: null })
+      setSuccessModal({
+        open: true,
         title: "Formato eliminado",
         description: "El formato ha sido eliminado permanentemente."
       })
-      setConfirmDelete({ open: false, formato: null })
       await loadFormats(page)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error al eliminar el formato")
       setConfirmDelete({ open: false, formato: null })
+      setErrorModal({ open: true, title: "Error al eliminar", description: e instanceof Error ? e.message : "No se pudo eliminar el formato." })
     } finally {
       setConfirmLoading(false)
     }
@@ -379,6 +431,32 @@ export default function FormatosPage() {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="flex flex-wrap gap-1.5 mb-4 pb-4 border-b border-slate-100">
+                <button
+                  onClick={() => { setFilterEje(null); setPage(1) }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                    filterEje === null
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  Todos ({totalCount})
+                </button>
+                {ejes.map(eje => (
+                  <button
+                    key={eje.id}
+                    onClick={() => { setFilterEje(eje.id); setPage(1) }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      filterEje === eje.id
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {eje.nombre}
+                  </button>
+                ))}
+              </div>
+
               {loading ? (
                 <div className="flex items-center justify-center py-12 text-slate-500" aria-label="Cargando formatos">
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />Cargando formatos...
@@ -597,7 +675,7 @@ export default function FormatosPage() {
                   value={form.eje?.toString() || ""}
                   onValueChange={(v) => {
                     if (v === "__new__") { setShowNewEjeInput(true); return }
-                    setForm({ ...form, eje: parseInt(v) })
+                    handleEjeSelect(parseInt(v))
                   }}
                 >
                   <SelectTrigger className="w-full"><SelectValue placeholder="Seleccionar eje..." /></SelectTrigger>
@@ -682,22 +760,25 @@ export default function FormatosPage() {
             </div>
 
             <div className="col-span-2">
-              <Label htmlFor="format-json">Elementos requeridos (JSON)</Label>
-              <textarea
-                id="format-json"
-                className="mt-1.5 w-full rounded-md border border-slate-200 bg-white px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 min-h-[120px]"
-                value={jsonInput}
-                onChange={(e) => setJsonInput(e.target.value)}
-                placeholder={'{\n  "logo": ["uleam", "universidad"],\n  "fecha": ["fecha", "date"],\n  "firma": ["firma", "signed"]\n}'}
-                aria-describedby={jsonError ? "json-error" : undefined}
-                aria-invalid={!!jsonError}
-              />
-              {jsonError && (
-                <p id="json-error" className="text-xs text-red-600 mt-1" role="alert">{jsonError}</p>
-              )}
-              <p className="text-xs text-muted-foreground mt-1">
-                Keywords a buscar por cada elemento. Cada valor es un array de strings.
-              </p>
+              <Label>Elementos requeridos</Label>
+              {(() => {
+                let parsed: Record<string, string[]> = {}
+                try { parsed = JSON.parse(jsonInput) } catch { /* ignore */ }
+                const keys = Object.keys(parsed)
+                if (keys.length === 0) {
+                  return <p className="mt-1.5 text-sm text-muted-foreground">Sin elementos definidos</p>
+                }
+                return (
+                  <div className="mt-1.5 space-y-1">
+                    {keys.map(k => (
+                      <div key={k} className="flex items-center gap-2 text-sm">
+                        <span className="font-medium">{k}</span>
+                        <span className="text-muted-foreground">({parsed[k].length} keyword{parsed[k].length !== 1 ? 's' : ''})</span>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()}
             </div>
           </div>
 
@@ -763,6 +844,71 @@ export default function FormatosPage() {
             >
               {confirmLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Eliminar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal Confirmar Eliminar Eje ─────────────────────────── */}
+      <Dialog open={confirmDeleteEje.open} onOpenChange={(v) => { if (!v) setConfirmDeleteEje({ open: false, eje: null }) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Eliminar Eje</DialogTitle>
+            <DialogDescription>
+              ¿Estás seguro de eliminar el eje "{confirmDeleteEje.eje?.nombre}"?
+              {confirmDeleteEje.eje?.formatos_count
+                ? ` Tiene ${confirmDeleteEje.eje.formatos_count} formato(s) asignado(s).`
+                : " Esta acción no se puede deshacer."
+              }
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDeleteEje({ open: false, eje: null })}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDeleteEjeAction}
+              disabled={confirmLoading}
+            >
+              {confirmLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Eliminar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal Éxito ────────────────────────────────────────────── */}
+      <Dialog open={successModal.open} onOpenChange={(v) => { if (!v) setSuccessModal({ open: false, title: "", description: "" }) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-green-700">
+              <CheckCircle2 className="h-5 w-5 text-green-600" />
+              {successModal.title}
+            </DialogTitle>
+            <DialogDescription>{successModal.description}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => setSuccessModal({ open: false, title: "", description: "" })}>
+              Aceptar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal Error ────────────────────────────────────────────── */}
+      <Dialog open={errorModal.open} onOpenChange={(v) => { if (!v) setErrorModal({ open: false, title: "", description: "" }) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-700">
+              <CircleAlert className="h-5 w-5 text-red-600" />
+              {errorModal.title}
+            </DialogTitle>
+            <DialogDescription>{errorModal.description}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setErrorModal({ open: false, title: "", description: "" })}>
+              Cerrar
             </Button>
           </DialogFooter>
         </DialogContent>

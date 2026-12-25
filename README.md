@@ -32,7 +32,8 @@ El sistema opera bajo un modelo desacoplado frontend-backend comunicado via REST
 ## Requisitos Previos
 
 - Python 3.10+
-- Node.js 18+ y npm
+- Node.js 22+ y npm
+- PostgreSQL 14+ (o un servicio compatible)
 - Sistema operativo: Linux, macOS o Windows
 
 ## Instalacion del Backend
@@ -47,6 +48,9 @@ source venv/bin/activate
 # Instalar dependencias
 pip install -r requirements.txt
 
+# Configurar variables de entorno (crea antes la base de datos validator_docs)
+cp .env.example .env
+
 # Aplicar migraciones
 python manage.py migrate
 
@@ -54,7 +58,7 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-El backend estara disponible en `http://localhost:8000`.
+El backend estara disponible en `http://localhost:8000`. El archivo `.env` permite configurar `DATABASE_URL` o las variables individuales `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` y `DB_PORT`; si no defines `DATABASE_URL`, se usa la conexion local por defecto.
 
 ### Dependencias del Backend
 
@@ -79,6 +83,9 @@ cd frontend
 # Instalar dependencias
 npm install
 
+# Configurar la URL de la API
+cp .env.example .env.local
+
 # Ejecutar servidor de desarrollo
 npm run dev
 ```
@@ -95,7 +102,7 @@ El frontend estara disponible en `http://localhost:3000`.
 
 ### Configuracion del Frontend
 
-El archivo `frontend/.env` define la URL base de la API:
+Copia `frontend/.env.example` a `frontend/.env.local`. El archivo define la URL base de la API:
 
 ```
 NEXT_PUBLIC_API_URL=http://localhost:8000/api
